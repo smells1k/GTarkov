@@ -1,0 +1,7 @@
+"UnlitGeneric"
+{
+	"$basetexture"	"zdf/bunker_concrete"
+	"$vertexcolor"	"1"
+	"$vertexalpha"	"0"
+	"$nocull"	"1"
+}

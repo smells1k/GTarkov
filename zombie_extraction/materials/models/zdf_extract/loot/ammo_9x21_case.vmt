@@ -1,0 +1,8 @@
+"VertexLitGeneric"
+{
+    "$basetexture" "models/zdf_extract/loot/ammo_9x21_case"
+    "$surfaceprop" "metal"
+    "$model" "1"
+    "$nocull" "1"
+    "$halflambert" "1"
+}

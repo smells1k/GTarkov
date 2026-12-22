@@ -1,0 +1,127 @@
+"zombie_extraction"
+{
+	"base"		"sandbox"
+	"title"		"Zombie Extraction"
+	"maps"		"^gm_|^rp_|^zs_|^zm_|^de_|^cs_|^dm_|^ze_|^z_"
+	"category"	"pve"
+	"menusystem"	"1"
+
+	"settings"
+	{
+		1
+		{
+			"name"		"zdf_raid_death_mode"
+			"text"		"Потери при смерти (0=нет, 1=рюкзак, 2=хардкор)"
+			"help"		"0 - без потерь, 1 - теряется рюкзак, 2 - теряется всё из рейда (схрон цел)"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"2"
+		}
+		2
+		{
+			"name"		"zdf_raid_keep_money"
+			"text"		"Не сбрасывать деньги при смерти (даже в хардкоре)"
+			"help"		"Вкл = деньги всегда сохраняются. Выкл = в хардкоре при смерти обнуляется и баланс."
+			"singleplayer"	"1"
+			"type"		"CheckBox"
+			"default"	"1"
+		}
+		3
+		{
+			"name"		"zdf_raid_drop_bag"
+			"text"		"Сбрасывать лут-сумку при смерти"
+			"singleplayer"	"1"
+			"type"		"CheckBox"
+			"default"	"1"
+		}
+		4
+		{
+			"name"		"zdf_raid_timer"
+			"text"		"Таймер вылазки (сек, 0=бесконечно)"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"900"
+		}
+		5
+		{
+			"name"		"zdf_raid_extract_time"
+			"text"		"Время эвакуации (сек)"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"7"
+		}
+		6
+		{
+			"name"		"zdf_raid_loot_mult"
+			"text"		"Множитель лута"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"1.0"
+		}
+		7
+		{
+			"name"		"zdf_raid_enemy_density"
+			"text"		"Плотность зомби (0=только ZNS спавнеры)"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"1.0"
+		}
+		8
+		{
+			"name"		"zdf_raid_enemy_hp"
+			"text"		"Множитель HP зомби"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"1.0"
+		}
+		9
+		{
+			"name"		"zdf_weight_soft"
+			"text"		"Порог перегруза (кг)"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"25"
+		}
+		10
+		{
+			"name"		"zdf_weight_max"
+			"text"		"Макс. вес (кг)"
+			"singleplayer"	"1"
+			"type"		"Numeric"
+			"default"	"45"
+		}
+		11
+		{
+			"name"		"zdf_bunker_map"
+			"text"		"Карта-бункер (changelevel)"
+			"help"		"Название .bsp карты, служащей безопасным бункером"
+			"singleplayer"	"1"
+			"type"		"Text"
+			"default"	"gm_construct"
+		}
+		12
+		{
+			"name"		"zdf_raid_maps"
+			"text"		"Список карт вылазок (через запятую, пусто=все)"
+			"singleplayer"	"1"
+			"type"		"Text"
+			"default"	""
+		}
+		13
+		{
+			"name"		"zdf_hunger_enabled"
+			"text"		"Расход сытости в вылазке"
+			"singleplayer"	"1"
+			"type"		"CheckBox"
+			"default"	"1"
+		}
+		14
+		{
+			"name"		"zdf_bunker_godmode"
+			"text"		"Бессмертие в бункере"
+			"singleplayer"	"1"
+			"type"		"CheckBox"
+			"default"	"1"
+		}
+	}
+}

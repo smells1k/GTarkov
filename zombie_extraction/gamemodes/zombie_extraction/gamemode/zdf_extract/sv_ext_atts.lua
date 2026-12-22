@@ -1,0 +1,763 @@
+if not SERVER then return end
+ZDF = ZDF or {}
+ZDF.Extract = ZDF.Extract or {}
+local E = ZDF.Extract
+local G = E.Grid
+local A = E.Atts
+
+util.AddNetworkString("ZDF_Ext_AttInstall")
+util.AddNetworkString("ZDF_Ext_AttRemove")
+util.AddNetworkString("ZDF_Ext_AttSync")
+util.AddNetworkString("ZDF_Ext_AttRequest")
+
+local function clearArc9Caches(wep)
+    if not IsValid(wep) then return end
+    -- Обходим баг ARC9 sh_subatts.lua:45 (`+ 3 < CurTime()` возвращает старый GetSubSlotListCache навсегда)
+    wep.GetSubSlotListCache = nil
+    wep.ElementTablesCache  = nil
+    wep.ElementsCache       = nil
+    wep.AffectorsCache      = nil
+    wep.AttPosCache         = {}
+    wep.CacheLastInvalidation = CurTime()
+end
+
+local function patchArc9Entity(wep)
+    if not IsValid(wep) or wep._zdfArc9Patched then return end
+    wep._zdfArc9Patched = true
+    -- Мы сами валидируем слоты через ZDF_Ext_AttInstall; не даём ARC9 PruneAttachments молча срезать саб-слоты
+    if wep.PruneAttachments then
+        wep.PruneAttachments = function() return end
+    end
+end
+
+local function sendAttSyncToClient(ply, wep, itemAtts, btype)
+    if not IsValid(wep) then return end
+    local norm = (A.NormalizeAttMap and A.NormalizeAttMap(itemAtts)) or {}
+    local json = util.TableToJSON(norm) or "{}"
+    net.Start("ZDF_Ext_AttSync")
+        net.WriteEntity(wep)
+        net.WriteUInt(wep:EntIndex(), 16)
+        net.WriteString(wep:GetClass() or "")
+        net.WriteString(btype or "")
+        net.WriteString(json)
+    if IsValid(ply) then
+        net.Send(ply)
+    else
+        net.Broadcast()
+    end
+end
+
+local function canUseStash(ply)
+    return E.IsBunkerMap()
+end
+
+local function findWeaponItem(ply, prof, wepLoc, wepUid, isSlot, slotId)
+    if isSlot then
+        if not prof.equip or not slotId or slotId == "" then return nil, nil end
+        return prof.equip[slotId], "equip"
+    end
+    if wepLoc == "stash" and not canUseStash(ply) then return nil, nil end
+    if wepLoc == "container" then return nil, nil end
+    local fg = E.GetGridFor(ply, wepLoc)
+    if not fg then return nil, nil end
+    return G.FindItem(fg, wepUid), fg
+end
+
+local function tryGiveBackItem(ply, prof, itemId, preferGrid)
+    local it = G.NewItem(itemId, 1)
+    if not it then return false end
+    local order = {}
+    if preferGrid and preferGrid ~= "equip" and (preferGrid ~= "stash" or canUseStash(ply)) then
+        order[#order + 1] = preferGrid
+    end
+    if canUseStash(ply) then order[#order + 1] = "stash" end
+    order[#order + 1] = "backpack"
+    order[#order + 1] = "rig"
+    order[#order + 1] = "pockets"
+    local tried = {}
+    for _, gn in ipairs(order) do
+        if not tried[gn] then
+            tried[gn] = true
+            local g = G.GetContainer(prof, gn)
+            if g and g.w > 0 and G.AddItem(g, it) then return true end
+        end
+    end
+    return false
+end
+
+local function parsePath(pathStr)
+    local parts = {}
+    for seg in string.gmatch(tostring(pathStr or ""), "%d+") do
+        parts[#parts + 1] = tonumber(seg)
+    end
+    return parts
+end
+
+local function isSkippedArcSlot(sl)
+    local catStr = istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or "")
+    local cl = string.lower(catStr)
+    return string.find(cl, "universal_camo", 1, true)
+        or string.find(cl, "charm", 1, true)
+        or string.find(cl, "sticker", 1, true)
+        or string.find(cl, "cosmetic", 1, true)
+        or string.find(cl, "_mag", 1, true)
+        or string.find(cl, "mag_", 1, true)
+        or string.find(cl, "ammo", 1, true)
+end
+
+local function snapshotArcTree(slotList)
+    local out = {}
+    if not istable(slotList) then return out end
+    for i, sl in ipairs(slotList) do
+        if istable(sl) then
+            local node = {
+                Installed = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil,
+                SubAttachments = {},
+            }
+            if istable(sl.SubAttachments) then
+                node.SubAttachments = snapshotArcTree(sl.SubAttachments)
+            end
+            out[i] = node
+        end
+    end
+    return out
+end
+
+-- Применение установленных обвесов на живое оружие ARC9 / MW Base (официальное API: BuildSubAttachments + SendWeapon / CreateAttachmentEntity)
+function E.ApplyWeaponAttachments(ply, wep, item, force)
+    if not IsValid(wep) or not item then return end
+    local cls = wep:GetClass()
+    local btype = A.GetWeaponBaseType(cls)
+    if not btype then return end
+    local itemAtts = A.NormalizeAttMap(item.atts) or {}
+    item.atts = (not table.IsEmpty(itemAtts)) and itemAtts or nil
+
+    local attHash = util.TableToJSON(itemAtts) or "{}"
+    if not force and wep._zdfAppliedHash == attHash then return end
+
+    wep._zdfAllowMod = true
+    wep._zdfAppliedHash = attHash
+
+    -- Глушим встроенное меню кастомизации прямо на уровне энтити
+    if wep.GetCustomize and wep:GetCustomize() and wep.SetCustomize then
+        pcall(wep.SetCustomize, wep, false)
+    end
+    if wep.GetIsCustomizing and wep:GetIsCustomizing() and wep.SetIsCustomizing then
+        pcall(wep.SetIsCustomizing, wep, false)
+    end
+
+    local savedClip = wep.Clip1 and wep:Clip1() or nil
+
+    if btype == "arc9" then
+        patchArc9Entity(wep)
+        local ok, err = pcall(function()
+            local slots = wep.Attachments
+            if not istable(slots) then return end
+
+            -- Один раз запоминаем исходное заводское дерево обвесов на этой энтити (не пустое)
+            if not wep._zdfDefaultTree and #slots > 0 then
+                wep._zdfDefaultTree = snapshotArcTree(slots)
+            end
+
+            -- Строим дерево строго в формате SWEP:BuildSubAttachments(tbl) (из ARC9 sh_net.lua)
+            -- Для саб-слотов ВСЕГДА берём каноническую attTbl.Attachments, чтобы пустой sl.SubAttachments не обнулил ветку (например, прицел на стволе!)
+            local function buildTree(slotList, defList, prefix, depth)
+                local out = {}
+                if not istable(slotList) then return out end
+                for i, sl in ipairs(slotList) do
+                    if istable(sl) then
+                        local defNode = istable(defList) and defList[i] or nil
+                        local path = prefix and (prefix .. "." .. i) or tostring(i)
+                        local skip = sl.Hidden or isSkippedArcSlot(sl)
+                        local target = nil
+                        if skip then
+                            -- Не трогаем магазины / камуфляж / чармы / скрытые служебные слоты
+                            target = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil
+                        else
+                            local want = A.GetAtt(itemAtts, path)
+                            local defAtt = defNode and defNode.Installed or nil
+                            if want == false then
+                                target = sl.Integral and defAtt or nil
+                            elseif isstring(want) and want ~= "" and ARC9 and ARC9.Attachments and ARC9.Attachments[want] then
+                                target = want
+                            else
+                                target = defAtt
+                            end
+                        end
+
+                        local node = { Installed = target, SubAttachments = {} }
+                        if target and depth < 3 then
+                            local attTbl = ARC9 and ARC9.Attachments and ARC9.Attachments[target] or nil
+                            if attTbl and istable(attTbl.Attachments) and #attTbl.Attachments > 0 then
+                                local subDef = (defNode and defNode.Installed == target and istable(defNode.SubAttachments)) and defNode.SubAttachments or nil
+                                node.SubAttachments = buildTree(attTbl.Attachments, subDef, path, depth + 1)
+                            end
+                        end
+                        out[i] = node
+                    end
+                end
+                return out
+            end
+
+            local tree = buildTree(slots, wep._zdfDefaultTree, nil, 0)
+            -- Запрещаем ARC9 PostModify перезаписать магазин полным патронником
+            wep.AlreadyGaveAmmo = true
+
+            if wep.BuildSubAttachments then
+                wep:BuildSubAttachments(tree)
+            else
+                local function directApply(slotList, nodeList)
+                    for i, node in pairs(nodeList or {}) do
+                        local sl = slotList[i]
+                        if istable(sl) then
+                            sl.Installed = node.Installed
+                            if istable(sl.SubAttachments) and istable(node.SubAttachments) then
+                                directApply(sl.SubAttachments, node.SubAttachments)
+                            end
+                        end
+                    end
+                end
+                directApply(slots, tree)
+            end
+
+            clearArc9Caches(wep)
+            if wep.BuildAttachmentAddresses then pcall(wep.BuildAttachmentAddresses, wep) end
+            if wep.InvalidateCache then wep:InvalidateCache() end
+            if wep.DoInvalidateCache then wep:DoInvalidateCache() end
+            if wep.PostModify then wep:PostModify() end
+            clearArc9Caches(wep)
+            if wep.SendWeapon then wep:SendWeapon()
+            elseif wep.NetworkWeapon then wep:NetworkWeapon() end
+        end)
+        if not ok then
+            print("[ZDF_ATTS ERR] arc9 " .. tostring(cls) .. ": " .. tostring(err))
+        end
+
+        -- Прямой синк на клиент в обход arc9_atts_nocustomize / ValidateInventoryForNewTree
+        sendAttSyncToClient(nil, wep, itemAtts, "arc9")
+
+        -- Контрольный повтор SendWeapon + ZDF_Ext_AttSync + защита от сброса Clip1 (с защитой от устаревших таймеров)
+        wep._zdfSvSyncSeq = (wep._zdfSvSyncSeq or 0) + 1
+        local mySeq = wep._zdfSvSyncSeq
+        timer.Simple(0.12, function()
+            if not IsValid(wep) or wep._zdfSvSyncSeq ~= mySeq then return end
+            if savedClip ~= nil and wep.SetClip1 then
+                wep:SetClip1(item.magRemoved and 0 or savedClip)
+            end
+        end)
+        if force then
+            for _, delay in ipairs({ 0.30, 1.0, 2.2, 4.0 }) do
+                timer.Simple(delay, function()
+                    if IsValid(wep) and wep._zdfSvSyncSeq == mySeq then
+                        if wep.SendWeapon then pcall(wep.SendWeapon, wep) end
+                        sendAttSyncToClient(nil, wep, itemAtts, "arc9")
+                    end
+                end)
+            end
+        end
+    elseif btype == "mw" then
+        -- Если обвесы пустые и мы ещё ни разу не трогали это MW-оружие — не спавним лишних сущностей
+        if not force and table.IsEmpty(itemAtts) and not wep._zdfTouchedMW then
+            timer.Simple(0.1, function() if IsValid(wep) then wep._zdfAllowMod = false end end)
+            return
+        end
+        wep._zdfTouchedMW = true
+        local ok, err = pcall(function()
+            local cust = wep.Customization
+            if not istable(cust) then return end
+            local changed = false
+            for i, grp in ipairs(cust) do
+                if istable(grp) and #grp >= 2 then
+                    local path = tostring(i)
+                    local want = A.GetAtt(itemAtts, path)
+                    local targetIdx = 1
+                    if isstring(want) and want ~= "" then
+                        for k = 2, #grp do
+                            if grp[k] == want then targetIdx = k; break end
+                        end
+                    end
+                    local curIdx = (wep.GetAttachmentIndex and wep:GetAttachmentIndex(i)) or nil
+                    if curIdx == nil and istable(wep.m_CustomizationInUse) and wep.m_CustomizationInUse[i] then
+                        curIdx = wep.m_CustomizationInUse[i].Index or wep.m_CustomizationInUse[i]
+                    end
+                    if curIdx ~= targetIdx or force then
+                        local attCls = grp[targetIdx]
+                        local did = false
+                        if isstring(attCls) and wep.CreateAttachmentEntity then
+                            local okC, errC = pcall(wep.CreateAttachmentEntity, wep, attCls)
+                            if okC then did = true
+                            else print("[ZDF_ATTS ERR] mw CreateAttachmentEntity " .. tostring(attCls) .. ": " .. tostring(errC)) end
+                        end
+                        if not did and wep.Attach then
+                            pcall(wep.Attach, wep, i, targetIdx)
+                            did = true
+                        elseif not did and wep.SetAttachment then
+                            pcall(wep.SetAttachment, wep, i, targetIdx)
+                            did = true
+                        end
+                        if did then changed = true end
+                    end
+                end
+            end
+            if changed then
+                if wep.BuildCustomizedGun then pcall(wep.BuildCustomizedGun, wep) end
+                if wep.NetworkWeapon then pcall(wep.NetworkWeapon, wep) end
+            end
+        end)
+        if not ok then
+            print("[ZDF_ATTS ERR] mw " .. tostring(cls) .. ": " .. tostring(err))
+        end
+        sendAttSyncToClient(nil, wep, itemAtts, "mw")
+        timer.Simple(0.12, function()
+            if not IsValid(wep) then return end
+            if savedClip ~= nil and wep.SetClip1 then
+                wep:SetClip1(item.magRemoved and 0 or savedClip)
+            end
+        end)
+    end
+
+    timer.Simple(0.15, function()
+        if IsValid(wep) then wep._zdfAllowMod = false end
+    end)
+end
+
+local function reapplyIfEquipped(ply, wepItem, force)
+    if not IsValid(ply) or not ply:Alive() or not wepItem then return end
+    local cls = E.WeaponClassOf(wepItem.id)
+    if not cls then return end
+    local wep = ply:GetWeapon(cls)
+    if IsValid(wep) then
+        E.ApplyWeaponAttachments(ply, wep, wepItem, force)
+    end
+end
+
+-- Установка обвеса из инвентаря/схрона на оружие
+net.Receive("ZDF_Ext_AttInstall", function(_, ply)
+    if not IsValid(ply) or not ply:Alive() then return end
+    local prof = E.GetProfile(ply)
+    if not prof then return end
+
+    local wepLoc   = net.ReadString()
+    local wepUid   = net.ReadString()
+    local isSlot   = net.ReadBool()
+    local slotId   = net.ReadString()
+    local slotPath = net.ReadString()
+    local attLoc   = net.ReadString()
+    local attUid   = net.ReadString()
+
+    local wepIt = findWeaponItem(ply, prof, wepLoc, wepUid, isSlot, slotId)
+    if not wepIt or not E.IsWeaponItem(wepIt.id) then
+        E.Notify(ply, "Оружие не найдено!", "err"); return
+    end
+    local cls = E.WeaponClassOf(wepIt.id)
+    local btype = A.GetWeaponBaseType(cls)
+    if not btype then
+        E.Notify(ply, "Это оружие не поддерживает модификацию.", "err"); return
+    end
+
+    if attLoc == "stash" and not canUseStash(ply) then
+        E.Notify(ply, "Схрон доступен только в бункере!", "err"); return
+    end
+    local attGrid = E.GetGridFor(ply, attLoc)
+    if not attGrid or attLoc == "container" then return end
+    local attIt = G.FindItem(attGrid, attUid)
+    if not attIt or not A.IsAttItem(attIt.id) then
+        E.Notify(ply, "Обвес не найден!", "err"); return
+    end
+
+    wepIt.atts = istable(wepIt.atts) and wepIt.atts or {}
+    local slots = A.GetWeaponSlots(cls, wepIt.atts)
+    local slot = nil
+    for _, s in ipairs(slots) do
+        if s.path == slotPath then slot = s; break end
+    end
+    if not slot then
+        E.Notify(ply, "Слот не найден!", "err"); return
+    end
+    if not A.IsAttCompatibleWithSlot(slot, attIt.id) then
+        E.Notify(ply, "Этот обвес не подходит к выбранному слоту!", "err"); return
+    end
+
+    local _, newAid = A.ParseItemId(attIt.id)
+    if slot.installed == newAid then return end
+
+    -- Сначала забираем новый обвес (чтобы освободить место под старый при обмене)
+    local removedAtt = G.RemoveItem(attGrid, attUid)
+    if not removedAtt then return end
+
+    -- Возвращаем старый НЕ-штатный обвес (+ дочерние не-штатные саб-обвесы ARC9)
+    local toReturn = {}
+    if slot.installed and slot.installed ~= slot.defaultId then
+        toReturn[#toReturn + 1] = A.MakeItemId(btype, slot.installed)
+    end
+    local childPrefix = slotPath .. "."
+    local removedChildren = {}
+    for _, cs in ipairs(slots) do
+        if string.StartWith(cs.path, childPrefix) and cs.installed and cs.installed ~= cs.defaultId then
+            toReturn[#toReturn + 1] = A.MakeItemId(btype, cs.installed)
+            removedChildren[#removedChildren + 1] = cs.path
+        end
+    end
+
+    local returnedOk = {}
+    for _, retId in ipairs(toReturn) do
+        if tryGiveBackItem(ply, prof, retId, attLoc) then
+            returnedOk[#returnedOk + 1] = retId
+        else
+            -- Откат: нет места вернуть снятые детали — отменяем операцию без потери вещей!
+            G.AddItem(attGrid, removedAtt)
+            E.Notify(ply, "Нет места в инвентаре для снятой детали!", "err")
+            E.SyncPlayer(ply)
+            return
+        end
+    end
+
+    wepIt.atts = A.NormalizeAttMap(wepIt.atts) or {}
+    for _, cp in ipairs(removedChildren) do
+        A.SetAtt(wepIt.atts, cp, nil)
+    end
+    A.SetAtt(wepIt.atts, slotPath, newAid)
+
+    if isSlot then reapplyIfEquipped(ply, wepIt, true) end
+    local saved = false
+    if E.IsBunkerMap() then saved = E.SaveProfile(ply) end
+    print(string.format("[ZDF_ATTS] INSTALL cls=%s slot=%s att=%s isSlot=%s bunker=%s saved=%s atts=%s",
+        tostring(cls), tostring(slotPath), tostring(newAid), tostring(isSlot), tostring(E.IsBunkerMap()), tostring(saved), util.TableToJSON(wepIt.atts) or "{}"))
+    if E.IsBunkerMap() and not saved then
+        E.Notify(ply, "Ошибка записи профиля на диск!", "err")
+    end
+    E.PlayUISound("att_install", ply)
+    local ad = E.GetDef(attIt.id)
+    E.Notify(ply, "Установлено: " .. (ad and ad.name or newAid))
+    E.SyncPlayer(ply)
+end)
+
+-- Снятие обвеса обратно в инвентарь/схрон
+net.Receive("ZDF_Ext_AttRemove", function(_, ply)
+    if not IsValid(ply) or not ply:Alive() then return end
+    local prof = E.GetProfile(ply)
+    if not prof then return end
+
+    local wepLoc   = net.ReadString()
+    local wepUid   = net.ReadString()
+    local isSlot   = net.ReadBool()
+    local slotId   = net.ReadString()
+    local slotPath = net.ReadString()
+
+    local wepIt = findWeaponItem(ply, prof, wepLoc, wepUid, isSlot, slotId)
+    if not wepIt or not E.IsWeaponItem(wepIt.id) then return end
+    local cls = E.WeaponClassOf(wepIt.id)
+    local btype = A.GetWeaponBaseType(cls)
+    if not btype then return end
+
+    wepIt.atts = istable(wepIt.atts) and wepIt.atts or {}
+    local slots = A.GetWeaponSlots(cls, wepIt.atts)
+    local slot = nil
+    for _, s in ipairs(slots) do
+        if s.path == slotPath then slot = s; break end
+    end
+    if not slot or not slot.installed then return end
+    if slot.required then
+        E.Notify(ply, "Нельзя снять обязательную базовую деталь.", "err"); return
+    end
+
+    -- Защита от дюпа: штатную заводскую деталь можно заменить на другую, но не фармить бесплатно снятием!
+    if slot.installed == slot.defaultId then
+        E.Notify(ply, "Штатную деталь можно заменить другим обвесом, но нельзя продать как отдельный модуль.", "err")
+        return
+    end
+
+    local prefer = canUseStash(ply) and "stash" or "backpack"
+    local toReturn = { { id = A.MakeItemId(btype, slot.installed), isParent = true } }
+    local childPrefix = slotPath .. "."
+    local childPaths = {}
+    for _, cs in ipairs(slots) do
+        if string.StartWith(cs.path, childPrefix) then
+            childPaths[#childPaths + 1] = cs.path
+            if cs.installed and cs.installed ~= cs.defaultId then
+                toReturn[#toReturn + 1] = { id = A.MakeItemId(btype, cs.installed), isParent = false }
+            end
+        end
+    end
+
+    -- Выдаём родителя и дочерние обвесы атомарно: если хоть один не влез, откатываем всё без потери!
+    local placed = {}
+    for _, rec in ipairs(toReturn) do
+        local itObj = G.NewItem(rec.id, 1)
+        local placedIn = nil
+        local order = { prefer }
+        if canUseStash(ply) then order[#order + 1] = "stash" end
+        order[#order + 1] = "backpack"
+        order[#order + 1] = "rig"
+        order[#order + 1] = "pockets"
+        local tried = {}
+        for _, gn in ipairs(order) do
+            if gn and not tried[gn] then
+                tried[gn] = true
+                local g = G.GetContainer(prof, gn)
+                if g and g.w > 0 and G.AddItem(g, itObj) then
+                    placedIn = g
+                    break
+                end
+            end
+        end
+        if not placedIn then
+            for _, p in ipairs(placed) do
+                G.RemoveItem(p.grid, p.uid)
+            end
+            E.Notify(ply, "Нет места в инвентаре / схроне!", "err")
+            return
+        end
+        placed[#placed + 1] = { grid = placedIn, uid = itObj.uid }
+    end
+    local retId = toReturn[1].id
+
+    wepIt.atts = A.NormalizeAttMap(wepIt.atts) or {}
+    for _, cp in ipairs(childPaths) do
+        A.SetAtt(wepIt.atts, cp, nil)
+    end
+
+    -- Если у слота есть штатная деталь — возвращаем на место её, иначе оставляем пустым
+    if slot.defaultId then
+        A.SetAtt(wepIt.atts, slotPath, nil)
+    else
+        A.SetAtt(wepIt.atts, slotPath, false)
+    end
+
+    if isSlot then reapplyIfEquipped(ply, wepIt, true) end
+    local saved = false
+    if E.IsBunkerMap() then saved = E.SaveProfile(ply) end
+    print(string.format("[ZDF_ATTS] REMOVE cls=%s slot=%s old=%s isSlot=%s bunker=%s saved=%s atts=%s",
+        tostring(cls), tostring(slotPath), tostring(slot.installed), tostring(isSlot), tostring(E.IsBunkerMap()), tostring(saved), util.TableToJSON(wepIt.atts) or "{}"))
+    E.PlayUISound("att_remove", ply)
+    local ad = E.GetDef(retId)
+    E.Notify(ply, "Снято: " .. (ad and ad.name or slot.installed))
+    E.SyncPlayer(ply)
+end)
+
+-- Диагностическая команда для проверки сохранения и живых обвесов на оружии
+concommand.Add("zdf_atts_debug", function(ply)
+    local lines = {}
+    local function log(s) lines[#lines + 1] = s; print(s) end
+    log(string.format("[ZDF_ATTS DEBUG] map=%s bunkerMap=%s inBunker=%s", game.GetMap(), E.GetBunkerMap(), tostring(E.IsBunkerMap())))
+    local target = IsValid(ply) and ply or player.GetAll()[1]
+    if not IsValid(target) then log("no player"); return end
+    local prof = E.GetProfile(target)
+    if not prof then log("no profile"); return end
+    for _, sn in ipairs({ "primary1", "primary2", "pistol" }) do
+        local it = prof.equip and prof.equip[sn]
+        if it then
+            log(string.format("  equip.%s = %s | atts=%s", sn, tostring(it.id), util.TableToJSON(it.atts or {}) or "{}"))
+        end
+    end
+    for _, gn in ipairs({ "pockets", "rig", "backpack", "stash" }) do
+        local g = G.GetContainer(prof, gn)
+        if g and g.items then
+            for _, it in ipairs(g.items) do
+                if E.IsWeaponItem(it.id) and istable(it.atts) and not table.IsEmpty(it.atts) then
+                    log(string.format("  %s:%s (%s) | atts=%s", gn, tostring(it.uid), tostring(it.id), util.TableToJSON(it.atts) or "{}"))
+                end
+            end
+        end
+    end
+    local w = target:GetActiveWeapon()
+    if IsValid(w) then
+        local bt = A.GetWeaponBaseType(w:GetClass())
+        log(string.format("  active=%s base=%s", w:GetClass(), tostring(bt)))
+        if bt == "arc9" and istable(w.Attachments) then
+            local subCnt = w.GetSubSlotList and #w:GetSubSlotList() or -1
+            local cacheAge = CurTime() - (w.CacheLastInvalidation or 0)
+            log(string.format("    arc9 subSlots=%d cacheAge=%.2f pruned=%s", subCnt, cacheAge, tostring(w._zdfArc9Patched == true)))
+            local function dumpSlot(sl, pref)
+                if not istable(sl) then return end
+                if sl.Installed then
+                    log(string.format("    arc9[%s] Installed=%s", pref, tostring(sl.Installed)))
+                end
+                if istable(sl.SubAttachments) then
+                    for j, sub in ipairs(sl.SubAttachments) do
+                        dumpSlot(sub, pref .. "." .. j)
+                    end
+                end
+            end
+            for i, sl in ipairs(w.Attachments) do dumpSlot(sl, tostring(i)) end
+        elseif bt == "mw" then
+            if istable(w.m_CustomizationInUse) then
+                log("    mw m_CustomizationInUse=" .. (util.TableToJSON(w.m_CustomizationInUse) or "{}"))
+            end
+            for k, v in pairs(w:GetTable() or {}) do
+                if isfunction(v) and string.find(string.lower(tostring(k)), "custom", 1, true) then
+                    log("    mw method=" .. tostring(k))
+                end
+            end
+        end
+    end
+    for name in pairs(net.Receivers or {}) do
+        local nl = string.lower(tostring(name))
+        if string.find(nl, "mgbase", 1, true) or string.find(nl, "mwbase", 1, true) or (string.find(nl, "mw_", 1, true) and string.find(nl, "custom", 1, true)) then
+            log("  net.Receiver=" .. tostring(name))
+        end
+    end
+    for _, cvName in ipairs({ "mgbase_sv_customization", "sv_mgbase_customization", "mgbase_allow_customization", "mgbase_sv_allow_customization", "mgbase_customization" }) do
+        local cv = GetConVar(cvName)
+        if cv then log("  cvar " .. cvName .. "=" .. cv:GetString()) end
+    end
+    local sid = target:SteamID64()
+    if sid then
+        local p = "zdf_raid/players/" .. tostring(sid) .. ".json"
+        log(string.format("  json_exists=%s size=%d", tostring(file.Exists(p, "DATA")), file.Exists(p, "DATA") and (file.Size(p, "DATA") or 0) or 0))
+    end
+    if IsValid(ply) then
+        ply:PrintMessage(HUD_PRINTCONSOLE, table.concat(lines, "\n") .. "\n")
+    end
+end)
+
+-- Запрос клиента на повторную синхронизацию обвесов после загрузки/перезахода
+local lastAttReqAt = {}
+net.Receive("ZDF_Ext_AttRequest", function(_, ply)
+    if not IsValid(ply) or not ply:Alive() then return end
+    local now = CurTime()
+    if (lastAttReqAt[ply] or 0) > now then return end
+    lastAttReqAt[ply] = now + 0.5
+    local prof = E.GetProfile(ply)
+    if not prof or not prof.equip then return end
+    for _, sn in ipairs({ "primary1", "primary2", "pistol" }) do
+        local eq = prof.equip[sn]
+        if eq and E.IsWeaponItem(eq.id) then
+            local cls = E.WeaponClassOf(eq.id)
+            local btype = cls and A.GetWeaponBaseType(cls) or nil
+            if btype then
+                local wep = ply:GetWeapon(cls)
+                if IsValid(wep) then
+                    E.ApplyWeaponAttachments(ply, wep, eq, true)
+                end
+            end
+        end
+    end
+end)
+
+hook.Add("PlayerDisconnected", "ZDF_Ext_AttReqCleanup", function(ply)
+    lastAttReqAt[ply] = nil
+end)
+
+-- Применение обвесов при переключении оружия + жёсткая блокировка встроенного меню кастомизации
+hook.Add("PlayerSwitchWeapon", "ZDF_Ext_AttSwitch", function(ply, _, newWep)
+    if not IsValid(ply) or not IsValid(newWep) then return end
+    local cls = newWep:GetClass()
+    if not A.GetWeaponBaseType(cls) then return end
+    timer.Simple(0.10, function()
+        if not IsValid(ply) or not IsValid(newWep) then return end
+        local prof = E.GetProfile(ply)
+        if not prof or not prof.equip then return end
+        for _, sn in ipairs({ "primary1", "primary2", "pistol" }) do
+            local eq = prof.equip[sn]
+            if eq and E.WeaponClassOf(eq.id) == cls then
+                E.ApplyWeaponAttachments(ply, newWep, eq, true)
+                break
+            end
+        end
+    end)
+end)
+
+-- Серверная блокировка бесплатной кастомизации MW Base (mg_base) и ARC9
+local svWrappedNets = {}
+local function patchServerMwBase()
+    for _, cvName in ipairs({ "mgbase_sv_customization", "sv_mgbase_customization", "mgbase_allow_customization", "mgbase_sv_allow_customization", "mgbase_customization" }) do
+        if ConVarExists(cvName) then
+            RunConsoleCommand(cvName, "0")
+        end
+    end
+
+    -- Патчим общую базовую таблицу mg_base на сервере
+    if weapons and weapons.GetStored then
+        local mgBase = weapons.GetStored("mg_base")
+        if istable(mgBase) and not mgBase._zdfSvCustomPatched then
+            mgBase._zdfSvCustomPatched = true
+            if isfunction(mgBase.CanCustomize) then
+                mgBase.CanCustomize = function(s) return istable(s) and s._zdfAllowMod == true end
+            end
+            for _, mn in ipairs({ "Customize", "ToggleCustomize", "SetCustomize", "SetIsCustomizing", "SetCustomizing", "StartCustomizing" }) do
+                local orig = mgBase[mn]
+                if isfunction(orig) then
+                    mgBase[mn] = function(s, val, ...)
+                        if val == false or (istable(s) and s._zdfAllowMod) then
+                            return orig(s, val, ...)
+                        end
+                        return false
+                    end
+                end
+            end
+        end
+    end
+
+    -- Перехватываем клиент→сервер net-пакеты кастомизации/установки обвесов MW Base (не трогая toggle прицелов/режимов огня!)
+    for name, fn in pairs(net.Receivers or {}) do
+        if not svWrappedNets[name] and isfunction(fn) then
+            local nl = string.lower(tostring(name))
+            local isMwNet = string.find(nl, "mgbase", 1, true) or string.find(nl, "mwbase", 1, true)
+                or string.find(nl, "mw_", 1, true) or string.find(nl, "mg_", 1, true)
+            local isModAct = string.find(nl, "custom", 1, true) or string.find(nl, "attach", 1, true)
+                or string.find(nl, "preset", 1, true) or string.find(nl, "modif", 1, true)
+            local isSafeToggle = string.find(nl, "scope", 1, true) or string.find(nl, "laser", 1, true)
+                or string.find(nl, "firemode", 1, true) or string.find(nl, "inspect", 1, true)
+            if isMwNet and isModAct and not isSafeToggle and not string.find(nl, "zdf_", 1, true) then
+                svWrappedNets[name] = true
+                net.Receivers[name] = function(len, ply)
+                    local wep = IsValid(ply) and ply:GetActiveWeapon() or nil
+                    if IsValid(wep) and A.GetWeaponBaseType(wep:GetClass()) == "mw" and not wep._zdfAllowMod then
+                        E.Notify(ply, "Сборка оружия: [Tab] → ПКМ по стволу → Модифицировать", "err")
+                        return
+                    end
+                    return fn(len, ply)
+                end
+            end
+        end
+    end
+end
+hook.Add("InitPostEntity", "ZDF_Ext_PatchMwServer", function()
+    patchServerMwBase()
+    timer.Simple(2.0, patchServerMwBase)
+end)
+timer.Simple(1.0, patchServerMwBase)
+
+-- Серверный сторож: закрывает встроенную кастомизацию ARC9/MW, если кто-то вызвал консольной командой
+timer.Create("ZDF_Ext_BlockCustomServer", 0.25, 0, function()
+    for _, ply in ipairs(player.GetAll()) do
+        if IsValid(ply) and ply:Alive() then
+            local wep = ply:GetActiveWeapon()
+            if IsValid(wep) then
+                local btype = A.GetWeaponBaseType(wep:GetClass())
+                if btype then
+                    local forced = false
+                    if wep.GetCustomize and wep:GetCustomize() and wep.SetCustomize then
+                        pcall(wep.SetCustomize, wep, false); forced = true
+                    end
+                    if wep.GetIsCustomizing and wep:GetIsCustomizing() and wep.SetIsCustomizing then
+                        pcall(wep.SetIsCustomizing, wep, false); forced = true
+                    end
+                    if wep.GetCustomizing and wep:GetCustomizing() and wep.SetCustomizing then
+                        pcall(wep.SetCustomizing, wep, false); forced = true
+                    end
+                    if wep.IsCustomizing then
+                        local ok, v = pcall(wep.IsCustomizing, wep)
+                        if ok and v then
+                            if wep.SetCustomizing then pcall(wep.SetCustomizing, wep, false) end
+                            if wep.SetIsCustomizing then pcall(wep.SetIsCustomizing, wep, false) end
+                            if wep.SetCustomize then pcall(wep.SetCustomize, wep, false) end
+                            if wep.ToggleCustomize then pcall(wep.ToggleCustomize, wep, false) end
+                            wep.m_bCustomizing = false
+                            forced = true
+                        end
+                    end
+                    if wep.m_bCustomizing then
+                        wep.m_bCustomizing = false
+                        if wep.SetCustomizing then pcall(wep.SetCustomizing, wep, false) end
+                        forced = true
+                    end
+                    if forced then
+                        E.Notify(ply, "Сборка оружия: [Tab] → ПКМ по стволу → Модифицировать", "err")
+                    end
+                end
+            end
+        end
+    end
+end)
