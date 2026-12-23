@@ -803,6 +803,64 @@
     padding: 1px 6px;
     border-radius: 2px;
   }
+  .compat-subhead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 22px 0 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .compat-kicker {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: var(--gold);
+    text-transform: uppercase;
+  }
+  .compat-note {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .compat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .compat-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .compat-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .compat-card h4 {
+    font-family: var(--font-display);
+    font-size: 16px;
+    letter-spacing: 0.04em;
+    color: var(--sand-hi);
+  }
+  .compat-card p {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.48;
+  }
+  .compat-card code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--sand);
+  }
+  @media (max-width: 820px) {
+    .compat-grid { grid-template-columns: 1fr; }
+    .compat-subhead { flex-direction: column; gap: 4px; }
+  }
   /* Anti-flash skeleton for screenshot preview until live content.json resolves */
   #shot-frame { background: #0a0d0a; }
   #shot-frame #shot-img {
@@ -1173,6 +1231,40 @@
         <div><h4 data-edit="addon_6_title" data-edit-mode="text">Tarkov Inventory</h4><p data-edit="addon_6_desc">Только ассеты/раскладки (<code>tarkov_inventory_enabled 0</code>)</p></div>
         <span class="badge badge-opt">Опционально</span>
       </a>
+    </div>
+
+    <div class="compat-subhead">
+      <div class="compat-kicker" data-edit="wep_compat_kicker" data-edit-mode="text">// Проверенные оружейные базы</div>
+      <div class="compat-note" data-edit="wep_compat_note">Дополнительные паки оружия, протестированные в инвентаре, торговле и вылазках</div>
+    </div>
+    <div class="compat-grid">
+      <article class="eft-card compat-card">
+        <div>
+          <div class="compat-card-top">
+            <h4 data-edit="wep_compat_1_title" data-edit-mode="text">ARC9 / EFT</h4>
+            <span class="badge badge-req" data-edit="wep_compat_1_badge" data-edit-mode="text">✓ Основная</span>
+          </div>
+          <p data-edit="wep_compat_1_desc">Стволы <code>arc9_eft_*</code>, магазины, патроны, досылание <code>+1</code>, сброс <code>R+R</code>, обвесы и раздельная инспекция.</p>
+        </div>
+      </article>
+      <article class="eft-card compat-card">
+        <div>
+          <div class="compat-card-top">
+            <h4 data-edit="wep_compat_2_title" data-edit-mode="text">MW Base</h4>
+            <span class="badge badge-req" data-edit="wep_compat_2_badge" data-edit-mode="text">✓ Проверено</span>
+          </div>
+          <p data-edit="wep_compat_2_desc">Оружие Modern Warfare (<code>mg_*</code> / <code>mg_base</code>): динамические обвесы, иконки и осмотр оружия.</p>
+        </div>
+      </article>
+      <article class="eft-card compat-card">
+        <div>
+          <div class="compat-card-top">
+            <h4 data-edit="wep_compat_3_title" data-edit-mode="text">CS:S</h4>
+            <span class="badge badge-req" data-edit="wep_compat_3_badge" data-edit-mode="text">✓ Проверено</span>
+          </div>
+          <p data-edit="wep_compat_3_desc">Оружие и гранаты Counter-Strike: Source (<code>weapon_css_*</code>), авто-ориентация 3D-иконок и отдельные цены у торговца.</p>
+        </div>
+      </article>
     </div>
   </section>
 
