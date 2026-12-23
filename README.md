@@ -1,6 +1,12 @@
-# GTarkov
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="previews/gtarkov_logo_banner.png">
+    <source media="(prefers-color-scheme: light)" srcset="previews/gtarkov_logo_banner_light.png">
+    <img alt="GTarkov" src="previews/gtarkov_logo_banner.png" width="760">
+  </picture>
+</p>
 
-![GTarkov Main Menu](previews/gtarkov_menu_preview.jpg)
+# GTarkov
 
 Режим для **Garry's Mod** в стиле **Escape from Tarkov** (ранее назывался *Zombie Extraction*): анимированное главное меню поверх живой карты, сеточный инвентарь, схрон, торговцы, барахолка, медицина по конечностям, эвакуация, 3D-коробки патронов и лута, кастомные магазины с досыланием `+1` и интеграция аддонов **ARC9 / EFT / Tarkov Health**.
 
