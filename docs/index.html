@@ -788,14 +788,13 @@
   body.gt-editing .gt-custom-card { position: relative; }
   body.gt-editing .gt-custom-card .gt-card-del { display: block; }
   .gt-custom-text-box {
-    background: var(--card);
-    border: 1px solid var(--line);
     border-left: 3px solid var(--gold);
     padding: 20px 24px;
     font-size: 15px;
     line-height: 1.68;
-    color: var(--text);
+    color: var(--muted);
   }
+  .gt-custom-sec .sec-note { max-width: 560px; }
   .gt-custom-text-box code {
     font-family: var(--font-mono);
     font-size: 0.9em;
@@ -1673,7 +1672,7 @@
       // Section body
       if (sec.layout === 'text') {
         const box = document.createElement('div');
-        box.className = 'gt-custom-text-box';
+        box.className = 'eft-card gt-custom-text-box';
         box.innerHTML = sanitizeInlineHtml(sec.body || 'Кликните, чтобы ввести текст раздела.');
         makeEditableAttr(box, si, 'body', false);
         section.appendChild(box);
@@ -1682,7 +1681,7 @@
         grid.className = 'feat-grid';
         sec.cards.forEach((c, ci) => {
           const card = document.createElement('article');
-          card.className = 'feat-card gt-custom-card';
+          card.className = 'eft-card feat gt-custom-card';
 
           const cDel = document.createElement('button');
           cDel.type = 'button';
