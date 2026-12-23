@@ -106,7 +106,7 @@ for _, n in ipairs({ "earpiece", "headwear", "facecover", "armband", "bodyarmor"
     SIL[n] = TM("sil_" .. n)
 end
 
--- Масштаб 1920×1080 1-в-1 как в tarkov_inventory
+-- Масштаб 1920×1080 1-в-1 как в tarkov_inventory (учитывает высоту нижнего бара GTarkov в хабе!)
 local s, ox, oy = 1, 0, 0
 local function X(v) return ox + v * s end
 local function Y(v) return oy + v * s end
@@ -115,12 +115,16 @@ local function CellSize() return S(63) end
 
 local fitCache, fitCacheN = {}, 0
 local fontScale
+local lastBarH = -1
 local function EnsureFonts()
-    s = math.min(ScrH() / 1080, ScrW() / 1920)
+    local barH = (E.GetHubBarHeight and E.GetHubBarHeight()) or 0
+    local availH = math.max(360, ScrH() - barH)
+    s = math.min(availH / 1080, ScrW() / 1920)
     ox = math.max(0, (ScrW() - 1920 * s) / 2)
-    oy = math.max(0, (ScrH() - 1080 * s) / 2)
-    if fontScale == s then return end
+    oy = math.max(0, (availH - 1080 * s) / 2)
+    if fontScale == s and lastBarH == barH then return end
     fontScale = s
+    lastBarH = barH
     fitCache = {}; fitCacheN = 0
     local fn = (E.TI and E.TI.FontName and E.TI.FontName()) or "Bender"
     local function F(name, size, weight)
@@ -420,12 +424,15 @@ end
 
 local function DrawLiveBlurBG(w, h)
     if MAT.Blur and not MAT.Blur:IsError() then
+        local sw, sh = math.max(1, ScrW()), math.max(1, ScrH())
+        local barH = (E.GetHubBarHeight and E.GetHubBarHeight()) or 0
+        local vMax = (barH > 0) and math.Clamp((sh - barH - 6) / sh, 0.5, 1.0) or 1.0
         render.UpdateScreenEffectTexture()
         MAT.Blur:SetFloat("$blur", 4)
         MAT.Blur:Recompute()
         surface.SetMaterial(MAT.Blur)
         surface.SetDrawColor(255, 255, 255, 255)
-        surface.DrawTexturedRect(0, 0, w, h)
+        surface.DrawTexturedRectUV(0, 0, w, h, 0, 0, 1, vMax)
     else
         surface.SetDrawColor(8, 10, 11, 210)
         surface.DrawRect(0, 0, w, h)
@@ -436,6 +443,10 @@ local function CaptureBlurBG()
     if not MAT.Blur or MAT.Blur:IsError() then return end
     local rt = EnsureBlurRT()
     if not rt then return end
+    local sh = math.max(1, ScrH())
+    local barH = (E.GetHubBarHeight and E.GetHubBarHeight()) or 0
+    -- Обрезаем нижний бар GTarkov, чтобы в статичном блюре не появлялся «двойной» призрачный бар!
+    local vMax = (barH > 0) and math.Clamp((sh - barH - 8) / sh, 0.5, 1.0) or 1.0
     render.UpdateScreenEffectTexture()
     local pushed = false
     local ok = pcall(function()
@@ -447,8 +458,8 @@ local function CaptureBlurBG()
         surface.SetMaterial(MAT.Blur)
         surface.SetDrawColor(255, 255, 255, 255)
         cam.Start2D()
-            surface.DrawTexturedRect(0, 0, 512, 288)
-            surface.DrawTexturedRect(0, 0, 512, 288)
+            surface.DrawTexturedRectUV(0, 0, 512, 288, 0, 0, 1, vMax)
+            surface.DrawTexturedRectUV(0, 0, 512, 288, 0, 0, 1, vMax)
         cam.End2D()
     end)
     if pushed then pcall(render.PopRenderTarget) end
@@ -1239,7 +1250,6 @@ end
 
 local function SwitchTab(newTab)
     if IsValid(E._HealthMedPicker) then E._HealthMedPicker:Remove(); E._HealthMedPicker = nil end
-    if E._TarkovScreen == self then E._TarkovScreen = nil end
     local st = E.ClientState
     if (newTab == "trader" or newTab == "flea" or newTab == "sell") and not (st and st.inBunker) then
         newTab = "gear"
@@ -3112,7 +3122,9 @@ local PANEL = {}
 
 function PANEL:Init()
     EnsureFonts()
-    self:SetSize(ScrW(), ScrH())
+    local barH = (E.GetHubBarHeight and E.GetHubBarHeight()) or 0
+    self._barH = barH
+    self:SetSize(ScrW(), math.max(360, ScrH() - barH))
     self:SetPos(0, 0)
     self:SetZPos(0)
     self:MakePopup()
@@ -3120,9 +3132,11 @@ function PANEL:Init()
     self:SetMouseInputEnabled(true)
     self.openT = SysTime()
     blurDirty = true
+    if E.RaiseHubBottomBar then E.RaiseHubBottomBar() end
 end
 
 function PANEL:OnRemove()
+    if E._TarkovScreen == self then E._TarkovScreen = nil end
     if IsValid(E._HealthMedPicker) then E._HealthMedPicker:Remove(); E._HealthMedPicker = nil end
     ClearModelCache()
     traderSearchEntry = nil
@@ -3781,6 +3795,14 @@ end
 
 function PANEL:Paint(w, h)
     local _t0 = SysTime()
+    local barH = (E.GetHubBarHeight and E.GetHubBarHeight()) or 0
+    if self._barH ~= barH then
+        self._barH = barH
+        local nh = math.max(360, ScrH() - barH)
+        self:SetSize(ScrW(), nh)
+        h = nh
+        blurDirty = true
+    end
     DR.EnsureFonts()
     local prof = GetProf()
     local mx, my = gui.MousePos()
@@ -4472,12 +4494,40 @@ function E.RefreshCaseWindow()
     -- Авто-обновляется каждый кадр через Paint!
 end
 
+function E.GetActiveInvTab()
+    if IsValid(screen) then return activeTab end
+    return nil
+end
+
+function E.CloseInventoryIfOpen()
+    if IsValid(screen) then
+        screen:CloseScreen()
+        return true
+    end
+    return false
+end
+
+function E.OpenOrSwitchInventory(mode)
+    if IsValid(E.InvFrame) then E.InvFrame:Close() end
+    local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health") and mode or "gear"
+    if IsValid(screen) then
+        if activeTab ~= targetTab then
+            if E.PlayUISound then E.PlayUISound("ui_tab") end
+            SwitchTab(targetTab)
+        end
+        if E.RaiseHubBottomBar then E.RaiseHubBottomBar() end
+        return
+    end
+    E.OpenInventory(targetTab)
+end
+
 function E.OpenInventory(mode)
     if IsValid(E.InvFrame) then E.InvFrame:Close() end
-    local targetTab = (mode == "trader" or mode == "sell" or mode == "health") and mode or "gear"
+    local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health") and mode or "gear"
     if IsValid(screen) then
-        if (mode == "trader" or mode == "sell" or mode == "health") and activeTab ~= targetTab then
+        if (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health") and activeTab ~= targetTab then
             SwitchTab(targetTab)
+            if E.RaiseHubBottomBar then E.RaiseHubBottomBar() end
             return
         end
         screen:CloseScreen()
@@ -4492,6 +4542,7 @@ function E.OpenInventory(mode)
     SwitchTab(targetTab)
     SendAct("ui_open")
     SendAct("sync")
+    if E.RaiseHubBottomBar then E.RaiseHubBottomBar() end
 end
 
 function E.RebuildInventoryUI()

@@ -1187,6 +1187,12 @@ end
 function E.EnterMenuHub(ply)
     if not IsValid(ply) then return end
     local prof = E.GetProfile(ply) or E.LoadProfile(ply)
+    local wasInRaid = (ply._zdfInHub == false)
+    local wasDead = (not ply:Alive()) or ply._zdfDiedInRaid
+    -- Если игрок возвращается из рейда живым — запоминаем его ТОЧНОЕ HP, конечности, раны, еду и воду!
+    if wasInRaid and ply:Alive() and not ply._zdfDiedInRaid and prof and E.TM and E.TM.CaptureHealthState then
+        pcall(E.TM.CaptureHealthState, ply, prof)
+    end
     playerExtract[ply] = nil
     ply:SetNWFloat("ZDF_ExtProgress", 0)
     ply._zdfExtracted = false
@@ -1207,9 +1213,12 @@ function E.EnterMenuHub(ply)
     ply:AddFlags(FL_NOTARGET)
     ply:GodEnable()
     ply._zdfBunkerGodSet = true
-    ply:SetHealth(ply:GetMaxHealth())
-    if E.TM and E.TM.HealFullForBunker then
-        pcall(E.TM.HealFullForBunker, ply)
+    -- НЕ восстанавливаем HP в максимум: переносим состояние из рейда (или 35% после гибели, если не режим без потерь).
+    if wasDead and prof and E.TM and E.TM.SetPostDeathHealth then
+        pcall(E.TM.SetPostDeathHealth, ply, prof, E.GetDeathMode() == 0)
+        ply._zdfDiedInRaid = false
+    elseif prof and E.TM and E.TM.ApplyHealthState then
+        pcall(E.TM.ApplyHealthState, ply, prof)
     end
     local anyOut = false
     for _, p in ipairs(player.GetHumans()) do
@@ -1266,7 +1275,9 @@ function E.DeployFromHub(ply)
     end
     E.SyncWeapons(ply)
     E.SyncArmor(ply)
-    if E.TM and prof and E.TM.PushSurvivalToTH then
+    if E.TM and prof and E.TM.ApplyHealthState then
+        pcall(E.TM.ApplyHealthState, ply, prof)
+    elseif E.TM and prof and E.TM.PushSurvivalToTH then
         pcall(E.TM.PushSurvivalToTH, ply, prof)
     end
     -- Если это первый высадившийся игрок — запускаем таймер рейда и пушим в HUD!
@@ -1310,7 +1321,7 @@ hook.Add("PlayerInitialSpawn", "ZDF_Ext_PlayerInit", function(ply)
                 if ply._zdfInHub == false then return end
                 E.EnterMenuHub(ply)
                 if dt == 0.55 then
-                    E.Notify(ply, "МЕНЮ «МИНИ-ТАРКОВ»: [В РЕЙД] — мгновенный старт без перезагрузки карты!")
+                    E.Notify(ply, "Важно: настройте режим под себя (потери, таймер, вес, зомби) — введите gtarkov_set в консоли!")
                 end
             end)
         end
@@ -1325,12 +1336,14 @@ hook.Add("PlayerInitialSpawn", "ZDF_Ext_PlayerInit", function(ply)
         if not IsValid(ply) then return end
         E.SyncWeapons(ply)
         E.SyncArmor(ply)
-        if E.TM then
-            if E.IsBunkerMap() then E.TM.HealFullForBunker(ply) elseif prof then E.TM.PushSurvivalToTH(ply, prof) end
+        if E.TM and prof and E.TM.ApplyHealthState then
+            pcall(E.TM.ApplyHealthState, ply, prof)
+        elseif E.TM and prof and E.TM.PushSurvivalToTH then
+            E.TM.PushSurvivalToTH(ply, prof)
         end
         E.SyncPlayer(ply)
         if E.IsBunkerMap() then
-            E.Notify(ply, "БУНКЕР: [Tab]/[I] — Схрон и инвентарь, [F4] — Вылазка и настройки.")
+            E.Notify(ply, "БУНКЕР: [Tab/I] — Инвентарь и торговля. Настройте режим под себя: gtarkov_set в консоли!")
         else
             E.Notify(ply, "ВЫЛАЗКА (" .. E.GetDeathModeLabel() .. "): ищите ящики/патроны [E], бейте зомби, выход — зелёная точка!")
         end
@@ -1360,8 +1373,10 @@ hook.Add("PlayerSpawn", "ZDF_Ext_PlayerSpawn", function(ply)
         end
         E.SyncWeapons(ply)
         E.SyncArmor(ply)
-        if E.TM then
-            if E.IsBunkerMap() then E.TM.HealFullForBunker(ply) elseif prof then E.TM.PushSurvivalToTH(ply, prof) end
+        if E.TM and prof and E.TM.ApplyHealthState then
+            pcall(E.TM.ApplyHealthState, ply, prof)
+        elseif E.TM and prof and E.TM.PushSurvivalToTH then
+            E.TM.PushSurvivalToTH(ply, prof)
         end
         if E.IsBunkerMap() and E.CV.sandboxBunker:GetBool() then
             ply:GodEnable(); ply._zdfBunkerGodSet = true
@@ -1380,9 +1395,11 @@ hook.Add("PlayerDeath", "ZDF_Ext_PlayerDeath", function(ply)
     playerExtract[ply] = nil
     ply:SetNWFloat("ZDF_ExtProgress", 0)
     if not E.IsSafeHub(ply) and not ply._zdfExtracted then
+        ply._zdfDiedInRaid = true
         applyDeathRules(ply)
         timer.Simple(1.0, checkRaidFinish)
     elseif E.IsBunkerMap() and not ply._zdfExtracted then
+        ply._zdfDiedInRaid = true
         E.Notify(ply, "Вы погибли в бункере (бессмертие выключено) — снаряжение и схрон сохранены.", "err")
     end
 end)
@@ -1580,6 +1597,9 @@ timer.Create("ZDF_Ext_RaidTick", 0.25, 0, function()
                     if prof then
                         prof.extracted = (prof.extracted or 0) + 1
                         prof.cash = (prof.cash or 0) + bonus
+                        if p:Alive() and E.TM and E.TM.CaptureHealthState then
+                            pcall(E.TM.CaptureHealthState, p, prof)
+                        end
                     end
                     E.SaveProfile(p)
                     E.Notify(p, (isRunThrough and "ПРОБЕЖКА: хабар сохранён (+" or "ЭВАКУАЦИЯ УСПЕШНА! Хабар сохранён (+") .. E.FormatMoney(bonus) .. ").")
@@ -1679,7 +1699,11 @@ net.Receive("ZDF_Ext_AdminCmd", function(_, ply)
     elseif cmd == "th_heal_all" then
         if E.TM and E.TM.HealFullForBunker then
             for _, p in ipairs(player.GetAll()) do
-                if IsValid(p) and p:Alive() then E.TM.HealFullForBunker(p) end
+                if IsValid(p) and p:Alive() then
+                    E.TM.HealFullForBunker(p)
+                    local pr = E.GetProfile and E.GetProfile(p)
+                    if pr and E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, p, pr); E.SaveProfile(p) end
+                end
             end
             E.Notify(ply, "Все игроки полностью вылечены (440 HP, еда/вода 100%)!")
         end
@@ -1734,7 +1758,7 @@ net.Receive("ZDF_Ext_AdminCmd", function(_, ply)
     end
 end)
 
-concommand.Add("zdf_raid_menu", function(p) E.OpenRaidMenu(p) end)
+concommand.Add("gtarkov_set", function(p) E.OpenRaidMenu(p) end)
 concommand.Add("zdf_extract_place", function(p, _, args)
     if not IsValid(p) or not E.IsAdmin(p) then return end
     local pts = E.LoadMapPoints("extracts")

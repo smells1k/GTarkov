@@ -4,3 +4,6 @@ Thumbs.db
 *.bak
 *.log
 __pycache__/
+GTarkov/sound/zdf_eft/music/*.ogg
+GTarkov/sound/zdf_eft/music/*.mp3
+GTarkov/sound/zdf_eft/music/*.wav

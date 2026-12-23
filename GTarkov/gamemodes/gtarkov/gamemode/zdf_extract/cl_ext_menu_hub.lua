@@ -46,6 +46,25 @@ local function inHub()
 end
 E.IsInMenuHub = inHub
 
+E.HUB_BAR_H = 38
+function E.GetHubBarHeight()
+    if inHub() then return E.HUB_BAR_H end
+    return 0
+end
+
+local bottomBar = nil
+local hubView = "menu" -- "menu" | "maps"
+local mapSearch = ""
+local mapFilter = "all" -- "all" | "bunker" | "raid"
+local mapSelected = nil
+
+function E.RaiseHubBottomBar()
+    if IsValid(bottomBar) and bottomBar:IsVisible() then
+        bottomBar:SetZPos(55)
+        bottomBar:MoveToFront()
+    end
+end
+
 -- ВАЖНО: НЕ вызываем E.IsAnyUIOpen(), потому что он смотрит на vgui.CursorVisible()
 -- и заставляет само меню скрывать само себя 60 раз в секунду!
 local function anyOtherUIOpen()
@@ -539,19 +558,19 @@ local function seedFX()
     end
 end
 
-local function drawSceneBlur(panel, amount, passes)
+local function drawSceneBlur(amount, passes)
     if not cvMenuBlur:GetBool() or amount <= 0.05 then return end
     local mat = getMat("blur", "pp/blurscreen", "")
     if not mat then return end
-    local x, y = panel:LocalToScreen(0, 0)
     surface.SetDrawColor(255, 255, 255, 255)
     surface.SetMaterial(mat)
     passes = passes or 2
+    local sw, sh = ScrW(), ScrH()
     for i = 1, passes do
         mat:SetFloat("$blur", (i / passes) * amount)
         mat:Recompute()
         render.UpdateScreenEffectTexture()
-        surface.DrawTexturedRect(-x, -y, ScrW(), ScrH())
+        surface.DrawTexturedRect(0, 0, sw, sh)
     end
 end
 
@@ -637,99 +656,223 @@ local function playHubUI(key)
 end
 
 local function triggerTransition()
-    trans.blurPulse = 1.0
+    -- Без задержек и всплесков блюра: переключение вкладок мгновенное (как в EFT)
+    trans.blurPulse = 0
 end
 
-local function openExitConfirm()
-    if IsValid(E._HubExitModal) then return end
+-- ════════════════════════════════════════════════════════════════════════════
+-- ПОСТОЯННЫЙ НИЖНИЙ БАР EFT (ОБЩИЙ ДЛЯ ГЛ. МЕНЮ, ВЫБОРА КАРТ, ИНВЕНТАРЯ,
+-- ТОРГОВЛИ И БАРАХОЛКИ) — ТОЛЬКО КРУПНЫЕ КНОПКИ БЕЗ ЛИШНЕГО ХЛАМА!
+-- ════════════════════════════════════════════════════════════════════════════
+local function isInvVisible()
+    return IsValid(E._TarkovScreen) and E._TarkovScreen:IsVisible()
+end
+
+local function createBottomBar()
+    if IsValid(bottomBar) then return bottomBar end
     ensureFonts()
-    playHubUI("ui_popup")
-    local ov = vgui.Create("EditablePanel")
-    E._HubExitModal = ov
-    ov:SetSize(ScrW(), ScrH())
-    ov:SetPos(0, 0)
-    ov:SetZPos(3000)
-    ov:MakePopup()
-    ov:SetKeyboardInputEnabled(true)
-    ov:SetMouseInputEnabled(true)
-    ov.OnKeyCodePressed = function(s, key)
-        if key == KEY_ESCAPE then
-            playHubUI("ui_back")
-            s:Remove()
-        end
-    end
-    ov.Paint = function(s, w, h)
-        drawSceneBlur(s, 5.5, 3)
-        surface.SetDrawColor(6, 7, 6, 195)
-        surface.DrawRect(0, 0, w, h)
+
+    local bar = vgui.Create("EditablePanel")
+    bar:SetSize(ScrW(), E.HUB_BAR_H)
+    bar:SetPos(0, ScrH() - E.HUB_BAR_H)
+    bar:SetZPos(55)
+    bar:MakePopup()
+    bar:SetKeyboardInputEnabled(false)
+    bar:SetMouseInputEnabled(true)
+    bar.Paint = function(_, bw, bh)
+        surface.SetDrawColor(10, 11, 10, 252)
+        surface.DrawRect(0, 0, bw, bh)
+        surface.SetDrawColor(62, 66, 56, 235)
+        surface.DrawRect(0, 0, bw, 1)
     end
 
-    local mw, mh = 430, 170
-    local box = vgui.Create("DPanel", ov)
-    box:SetSize(mw, mh)
-    box:Center()
-    box.Paint = function(_, w, h)
-        surface.SetDrawColor(16, 18, 16, 250)
-        surface.DrawRect(0, 0, w, h)
-        surface.SetDrawColor(196, 186, 152)
-        surface.DrawRect(0, 0, w, 2)
-        surface.SetDrawColor(78, 82, 74, 220)
-        surface.DrawOutlinedRect(0, 0, w, h, 1)
-        draw.SimpleText("ВЫХОД ИЗ GTARKOV", "ZDFHub.ModalTitle", w * 0.5, 36, Color(238, 234, 218), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        draw.SimpleText("Отключиться от текущей сессии и вернуться в GMod?", "ZDFHub.ModalText", w * 0.5, 76, Color(176, 180, 170), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-    end
-
-    local hoverMat = getMat("btn_hover", "zdf_extract/menu/btn_hover_bar.png", "smooth")
-    local function mkModalBtn(x, w, txt, isConfirm, fn)
-        local b = vgui.Create("DButton", box)
-        b:SetPos(x, mh - 52); b:SetSize(w, 34); b:SetText("")
+    local barBtns = {}
+    local function mkBigTab(id, label, iconKey, isActiveFn, onClick)
+        local b = vgui.Create("DButton", bar)
+        b:SetText("")
+        b._id = id
+        b._label = label
+        b._iconKey = iconKey
+        b._wasHov = false
         b.Paint = function(s, bw, bh)
+            local act = isActiveFn()
             local hov = s:IsHovered()
-            if hov and hoverMat then
-                surface.SetDrawColor(255, 255, 255, 245)
-                surface.SetMaterial(hoverMat)
-                surface.DrawTexturedRect(0, 0, bw, bh)
-                draw.SimpleText(txt, "ZDFHub.BarAct", bw * 0.5, bh * 0.5, Color(18, 18, 14), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            else
-                surface.SetDrawColor(isConfirm and Color(86, 30, 26, 230) or Color(30, 34, 30, 230))
-                surface.DrawRect(0, 0, bw, bh)
-                surface.SetDrawColor(isConfirm and Color(188, 78, 70) or Color(92, 96, 88))
-                surface.DrawOutlinedRect(0, 0, bw, bh, 1)
-                draw.SimpleText(txt, "ZDFHub.Bar", bw * 0.5, bh * 0.5, Color(232, 230, 220), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            if hov and not s._wasHov then
+                s._wasHov = true
+                playHubUI("ui_hover")
+            elseif not hov then
+                s._wasHov = false
             end
+            if act then
+                local tabMat = getMat("tab_active", "zdf_extract/menu/tab_active_bar.png", "smooth")
+                if tabMat then
+                    surface.SetDrawColor(255, 255, 255, 250)
+                    surface.SetMaterial(tabMat)
+                    surface.DrawTexturedRect(0, 1, bw, bh - 2)
+                else
+                    surface.SetDrawColor(155, 156, 143, 245)
+                    surface.DrawRect(0, 1, bw, bh - 2)
+                end
+                surface.SetDrawColor(232, 208, 154, 240)
+                surface.DrawRect(0, 0, bw, 2)
+            elseif hov then
+                surface.SetDrawColor(38, 42, 36, 235)
+                surface.DrawRect(0, 1, bw, bh - 2)
+                surface.SetDrawColor(155, 156, 143, 180)
+                surface.DrawRect(0, 0, bw, 2)
+            end
+            local tc = act and Color(18, 18, 14) or (hov and Color(242, 238, 224) or Color(204, 206, 194))
+            local ic = s._iconKey and getMat("ico_" .. s._iconKey, "zdf_extract/menu/ico_" .. s._iconKey .. ".png", "smooth") or nil
+            local isz = 16
+            local font = act and "ZDFHub.BarAct" or "ZDFHub.Bar"
+            surface.SetFont(font)
+            local tw = surface.GetTextSize(s._label)
+            local totalW = (ic and (isz + 8) or 0) + tw
+            local x0 = math.floor((bw - totalW) * 0.5)
+            if ic then
+                surface.SetDrawColor(tc)
+                surface.SetMaterial(ic)
+                surface.DrawTexturedRect(x0, math.floor((bh - isz) * 0.5), isz, isz)
+                x0 = x0 + isz + 8
+            end
+            draw.SimpleText(s._label, font, x0, bh * 0.5, tc, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            surface.SetDrawColor(40, 44, 38, 210)
+            surface.DrawRect(bw - 1, 7, 1, bh - 14)
         end
-        b.DoClick = fn
+        b.DoClick = function()
+            playHubUI("ui_click")
+            onClick()
+        end
+        barBtns[#barBtns + 1] = b
+        return b
     end
-    mkModalBtn(34, 170, "ОТМЕНА", false, function() playHubUI("ui_back"); ov:Remove() end)
-    mkModalBtn(mw - 204, 170, "ВЫЙТИ", true, function()
-        playHubUI("ui_click")
-        stopMusicChannel()
-        ov:Remove()
-        RunConsoleCommand("disconnect")
-    end)
+
+    mkBigTab("menu", "ГЛАВНОЕ МЕНЮ", "menu",
+        function() return not isInvVisible() end,
+        function()
+            triggerTransition()
+            if E.CloseInventoryIfOpen then E.CloseInventoryIfOpen() end
+            hubView = "menu"
+            if IsValid(hubPanel) and hubPanel.SetHubView then hubPanel:SetHubView("menu") end
+        end
+    )
+    mkBigTab("gear", "ИНВЕНТАРЬ", "char",
+        function()
+            if not isInvVisible() then return false end
+            local t = E.GetActiveInvTab and E.GetActiveInvTab() or "gear"
+            return t == "gear" or t == "health"
+        end,
+        function()
+            triggerTransition()
+            if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("gear")
+            elseif E.OpenInventory then E.OpenInventory("gear") end
+        end
+    )
+    mkBigTab("trader", "ТОРГОВЛЯ", "traders",
+        function()
+            if not isInvVisible() then return false end
+            local t = E.GetActiveInvTab and E.GetActiveInvTab() or ""
+            return t == "trader" or t == "sell"
+        end,
+        function()
+            triggerTransition()
+            if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("trader")
+            elseif E.OpenInventory then E.OpenInventory("trader") end
+        end
+    )
+    mkBigTab("flea", "БАРАХОЛКА", "flea",
+        function()
+            if not isInvVisible() then return false end
+            local t = E.GetActiveInvTab and E.GetActiveInvTab() or ""
+            return t == "flea"
+        end,
+        function()
+            triggerTransition()
+            if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("flea")
+            elseif E.OpenInventory then E.OpenInventory("flea") end
+        end
+    )
+
+    -- Компактный индикатор денег и HP справа (не кнопка!)
+    local statusBadge = vgui.Create("DPanel", bar)
+    statusBadge.Paint = function(_, bw, bh)
+        local prof = E.ClientState and E.ClientState.prof
+        local cashTxt = E.FormatMoney and E.FormatMoney((prof and prof.cash) or 0) or tostring((prof and prof.cash) or 0)
+        local ply = LocalPlayer()
+        local hpTxt = IsValid(ply) and string.format("%d/%d HP", math.max(0, ply:Health()), math.max(1, ply:GetMaxHealth())) or ""
+        local ic = getMat("ico_squad", "zdf_extract/menu/ico_squad.png", "smooth")
+        surface.SetFont("ZDFHub.Bar")
+        local hpW = surface.GetTextSize(hpTxt)
+        local sepW = surface.GetTextSize("  •  ")
+        local cashW = surface.GetTextSize(cashTxt)
+        local total = (ic and 22 or 0) + cashW + sepW + hpW
+        local x0 = bw - total - 16
+        if ic then
+            surface.SetDrawColor(178, 182, 170, 210)
+            surface.SetMaterial(ic)
+            surface.DrawTexturedRect(x0, math.floor((bh - 16) * 0.5), 16, 16)
+            x0 = x0 + 22
+        end
+        draw.SimpleText(cashTxt, "ZDFHub.Bar", x0, bh * 0.5, Color(224, 196, 108), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        x0 = x0 + cashW
+        draw.SimpleText("  •  ", "ZDFHub.Bar", x0, bh * 0.5, Color(120, 126, 114), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        x0 = x0 + sepW
+        draw.SimpleText(hpTxt, "ZDFHub.Bar", x0, bh * 0.5, Color(148, 206, 98), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+
+    bar.PerformLayout = function(_, w, h)
+        local n = math.max(1, #barBtns)
+        local badgeW = math.Clamp(math.floor(w * 0.18), 210, 290)
+        local btnsW = math.max(n * 120, w - badgeW)
+        local baseBW = math.floor(btnsW / n)
+        local lx = 0
+        for i, b in ipairs(barBtns) do
+            local bw = (i == n) and (btnsW - lx) or baseBW
+            b:SetPos(lx, 0)
+            b:SetSize(bw, h)
+            lx = lx + bw
+        end
+        statusBadge:SetPos(lx, 0)
+        statusBadge:SetSize(math.max(120, w - lx), h)
+    end
+    bar:InvalidateLayout(true)
+
+    bottomBar = bar
+    E._HubBottomBar = bar
+    return bar
 end
 
 -- ════════════════════════════════════════════════════════════════════════════
--- СОЗДАНИЕ ПАНЕЛИ ГЛАВНОГО МЕНЮ GTARKOV (ВЁРСТКА 1:1 КАК В EFT / SPT 4.1.6)
+-- СОЗДАНИЕ ПАНЕЛИ ГЛАВНОГО МЕНЮ GTARKOV + ИНТЕГРИРОВАННЫЙ ВЫБОР КАРТ
 -- ════════════════════════════════════════════════════════════════════════════
+local function fmtDurSimple(sec)
+    sec = math.max(0, math.floor(tonumber(sec) or 0))
+    if sec <= 0 then return "∞" end
+    return string.format("%02d:%02d", math.floor(sec / 60), sec % 60)
+end
+
 local function createHubPanel()
     if IsValid(hubPanel) then return hubPanel end
     ensureFonts()
 
     local f = vgui.Create("EditablePanel")
-    f:SetSize(ScrW(), ScrH())
+    f:SetSize(ScrW(), ScrH() - E.HUB_BAR_H)
     f:SetPos(0, 0)
     f:SetZPos(10)
     f:MakePopup()
-    f:SetKeyboardInputEnabled(false) -- пропускает Escape / Tab / H / F4
+    f:SetKeyboardInputEnabled(false) -- пропускает Escape / Tab / H / ~
     f:SetMouseInputEnabled(true)
     f._lastFrame = RealTime()
 
-    local isBunkerMap = E.IsBunkerMap and E.IsBunkerMap() or false
+    -- ───────────────────────────────────────────────────────────
+    -- ВИД 1: ГЛАВНОЕ МЕНЮ (ТОЛЬКО 3 КНОПКИ: В РЕЙД / ИНВЕНТАРЬ / ТОРГОВЛЯ)
+    -- ───────────────────────────────────────────────────────────
+    local menuWrap = vgui.Create("DPanel", f)
+    menuWrap.Paint = function() end
 
     local mainBtns = {}
     local function addCenterBtn(label, hoverIconKey, fn)
-        local b = vgui.Create("DButton", f)
+        local b = vgui.Create("DButton", menuWrap)
         b:SetText("")
         b._label = label
         b._hov = 0
@@ -743,12 +886,11 @@ local function createHubPanel()
             elseif not hov then
                 s._wasHov = false
             end
-            s._hov = Lerp(FrameTime() * 16, s._hov, hov and 1 or 0)
+            s._hov = hov and 1 or 0
 
             local barMat = getMat("btn_hover", "zdf_extract/menu/btn_hover_bar.png", "smooth")
             if s._hov > 0.02 then
                 local a = math.floor(255 * s._hov)
-                -- Мягкая тень под гранж-плашкой
                 surface.SetDrawColor(0, 0, 0, math.floor(150 * s._hov))
                 surface.DrawRect(4, 5, bw - 8, bh - 4)
                 if barMat then
@@ -763,19 +905,17 @@ local function createHubPanel()
                 if s._iconKey then
                     local ic = getMat("ico_" .. s._iconKey, "zdf_extract/menu/ico_" .. s._iconKey .. ".png", "smooth")
                     if ic then
-                        local isz = math.floor(bh * 0.56)
+                        local isz = math.floor(bh * 0.54)
                         surface.SetDrawColor(20, 18, 15, math.floor(230 * s._hov))
                         surface.SetMaterial(ic)
-                        surface.DrawTexturedRect(20, math.floor((bh - isz) * 0.5), isz, isz)
+                        surface.DrawTexturedRect(22, math.floor((bh - isz) * 0.5), isz, isz)
                     end
                 end
             end
 
             local useHoverStyle = s._hov > 0.45
-            local tx = bw * 0.5
-            local ty = bh * 0.5
+            local tx, ty = bw * 0.5, bh * 0.5
             if not useHoverStyle then
-                -- Чистая тень как в EFT над живым фоном
                 draw.SimpleText(s._label, "ZDFHub.Btn", tx + 1, ty + 2, Color(0, 0, 0, 210), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
                 draw.SimpleText(s._label, "ZDFHub.Btn", tx, ty, Color(238, 236, 224, 240), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             else
@@ -783,144 +923,30 @@ local function createHubPanel()
             end
         end
         b.DoClick = function()
-            playHubUI(hoverIconKey == "exit" and "ui_back" or "ui_forward")
+            playHubUI("ui_forward")
             fn()
         end
         mainBtns[#mainBtns + 1] = b
         return b
     end
 
-    -- 6 главных кнопок в точном минималистичном ритме EFT
-    addCenterBtn("В РЕЙД", nil, function()
+    addCenterBtn("В РЕЙД", "map", function()
         triggerTransition()
-        if isBunkerMap then
-            if E.OpenRaidUI then E.OpenRaidUI("raid") end
-        else
-            net.Start("ZDF_Ext_HubDeploy"); net.SendToServer()
-        end
+        f:SetHubView("maps")
     end)
-    addCenterBtn("ПЕРСОНАЖ", "char", function()
+    addCenterBtn("ИНВЕНТАРЬ", "char", function()
         triggerTransition()
-        if E.OpenInventory then E.OpenInventory("gear") end
+        if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("gear")
+        elseif E.OpenInventory then E.OpenInventory("gear") end
     end)
     addCenterBtn("ТОРГОВЛЯ", "traders", function()
         triggerTransition()
-        if E.OpenInventory then E.OpenInventory("trader") end
+        if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("trader")
+        elseif E.OpenInventory then E.OpenInventory("trader") end
     end)
-    addCenterBtn("ЗДОРОВЬЕ", "health", function()
-        triggerTransition()
-        if E.OpenInventory then E.OpenInventory("health") end
-    end)
-    addCenterBtn("ВЫБОР КАРТЫ", "map", function()
-        triggerTransition()
-        if E.OpenRaidUI then E.OpenRaidUI("raid") end
-    end)
-    addCenterBtn("ВЫХОД", "exit", function()
-        openExitConfirm()
-    end)
-
-    -- Нижний постоянный бар EFT (34px)
-    local taskBar = vgui.Create("DPanel", f)
-    taskBar.Paint = function(_, bw, bh)
-        surface.SetDrawColor(10, 11, 10, 248)
-        surface.DrawRect(0, 0, bw, bh)
-        surface.SetDrawColor(42, 46, 40, 235)
-        surface.DrawRect(0, 0, bw, 1)
-    end
-
-    local barLeftBtns = {}
-    local barRightBtns = {}
-    local function mkBarBtn(label, iconKey, isActive, fn, tip)
-        local b = vgui.Create("DButton", taskBar)
-        b:SetText("")
-        b._label = label
-        b._iconKey = iconKey
-        b._active = isActive
-        b._wasHov = false
-        if tip then b:SetTooltip(tip) end
-        b.Paint = function(s, bw, bh)
-            local hov = s:IsHovered()
-            if hov and not s._wasHov then
-                s._wasHov = true
-                playHubUI("ui_hover")
-            elseif not hov then
-                s._wasHov = false
-            end
-            if s._active then
-                local tabMat = getMat("tab_active", "zdf_extract/menu/tab_active_bar.png", "smooth")
-                if tabMat then
-                    surface.SetDrawColor(255, 255, 255, 250)
-                    surface.SetMaterial(tabMat)
-                    surface.DrawTexturedRect(0, 1, bw, bh - 2)
-                else
-                    surface.SetDrawColor(155, 156, 143, 245)
-                    surface.DrawRect(0, 1, bw, bh - 2)
-                end
-            elseif hov then
-                surface.SetDrawColor(44, 48, 42, 230)
-                surface.DrawRect(0, 1, bw, bh - 2)
-            end
-            local tc = s._active and Color(18, 18, 14) or (hov and Color(242, 238, 224) or Color(196, 198, 188))
-            local ic = s._iconKey and getMat("ico_" .. s._iconKey, "zdf_extract/menu/ico_" .. s._iconKey .. ".png", "smooth") or nil
-            local isz = 16
-            if s._label and s._label ~= "" then
-                surface.SetFont(s._active and "ZDFHub.BarAct" or "ZDFHub.Bar")
-                local tw = surface.GetTextSize(s._label)
-                local totalW = (ic and (isz + 7) or 0) + tw
-                local x0 = math.floor((bw - totalW) * 0.5)
-                if ic then
-                    surface.SetDrawColor(tc)
-                    surface.SetMaterial(ic)
-                    surface.DrawTexturedRect(x0, math.floor((bh - isz) * 0.5), isz, isz)
-                    x0 = x0 + isz + 7
-                end
-                draw.SimpleText(s._label, s._active and "ZDFHub.BarAct" or "ZDFHub.Bar", x0, bh * 0.5, tc, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            elseif ic then
-                surface.SetDrawColor(tc)
-                surface.SetMaterial(ic)
-                surface.DrawTexturedRect(math.floor((bw - isz) * 0.5), math.floor((bh - isz) * 0.5), isz, isz)
-            end
-            -- Тонкий вертикальный разделитель справа
-            surface.SetDrawColor(38, 42, 36, 190)
-            surface.DrawRect(bw - 1, 6, 1, bh - 12)
-        end
-        b.DoClick = function()
-            playHubUI("ui_click")
-            if fn then fn() end
-        end
-        return b
-    end
-
-    barLeftBtns[#barLeftBtns + 1] = { btn = mkBarBtn("ГЛАВНОЕ МЕНЮ", "menu", true, function() end), w = 152 }
-    barLeftBtns[#barLeftBtns + 1] = { btn = mkBarBtn("КАРТЫ", "base", false, function() triggerTransition(); if E.OpenRaidUI then E.OpenRaidUI("raid") end end), w = 96 }
-    -- Декоративная плашка игрока (1:1 со слотами отряда EFT)
-    local squadBadge = vgui.Create("DPanel", taskBar)
-    squadBadge.Paint = function(_, bw, bh)
-        local ic = getMat("ico_squad", "zdf_extract/menu/ico_squad.png", "smooth")
-        if ic then
-            surface.SetDrawColor(168, 174, 164, 210)
-            surface.SetMaterial(ic)
-            surface.DrawTexturedRect(8, math.floor((bh - 16) * 0.5), 16, 16)
-        end
-        local prof = E.ClientState and E.ClientState.prof
-        local cashTxt = E.FormatMoney and E.FormatMoney((prof and prof.cash) or 0) or tostring((prof and prof.cash) or 0)
-        local ply = LocalPlayer()
-        local hpTxt = IsValid(ply) and string.format("%d/%d HP", math.max(0, ply:Health()), math.max(1, ply:GetMaxHealth())) or ""
-        surface.SetFont("ZDFHub.Bar")
-        local cw = surface.GetTextSize(cashTxt)
-        draw.SimpleText(cashTxt, "ZDFHub.Bar", 32, bh * 0.5, Color(224, 196, 108), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText("•  " .. hpTxt, "ZDFHub.Bar", 32 + cw + 12, bh * 0.5, Color(148, 206, 98), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    end
-
-    barRightBtns[#barRightBtns + 1] = { btn = mkBarBtn("ПЕРСОНАЖ", "char", false, function() triggerTransition(); if E.OpenInventory then E.OpenInventory("gear") end end), w = 122 }
-    barRightBtns[#barRightBtns + 1] = { btn = mkBarBtn("ТОРГОВЦЫ", "traders", false, function() triggerTransition(); if E.OpenInventory then E.OpenInventory("trader") end end), w = 120 }
-    barRightBtns[#barRightBtns + 1] = { btn = mkBarBtn("БАРАХОЛКА", "flea", false, function() triggerTransition(); if E.OpenInventory then E.OpenInventory("flea") end end), w = 126 }
-    barRightBtns[#barRightBtns + 1] = { btn = mkBarBtn("ПРОДАЖА", "sell", false, function() triggerTransition(); if E.OpenInventory then E.OpenInventory("sell") end end), w = 112 }
-    barRightBtns[#barRightBtns + 1] = { btn = mkBarBtn("ЗДОРОВЬЕ", "health", false, function() triggerTransition(); if E.OpenInventory then E.OpenInventory("health") end end), w = 116 }
-    barRightBtns[#barRightBtns + 1] = { btn = mkBarBtn("", "settings", false, function() triggerTransition(); if E.OpenRaidUI then E.OpenRaidUI("admin") end end, "Настройки [F4]"), w = 44 }
 
     -- Компактный мини-плеер Geneburn OST прямо над правым краем нижнего бара
-    local mp = vgui.Create("DPanel", f)
+    local mp = vgui.Create("DPanel", menuWrap)
     mp:SetSize(430, 28)
     mp.Paint = function(_, w, h)
         local info = E.MusicGetInfo and E.MusicGetInfo() or nil
@@ -970,120 +996,460 @@ local function createHubPanel()
     mkMusicBtn(372, "►|", "Следующий трек", function() E.MusicNext() end)
     mkMusicBtn(400, function(info) return info.enabled and "♪" or "×" end, "Вкл / выкл музыку", function() E.MusicToggleMute() end)
 
+    -- ───────────────────────────────────────────────────────────
+    -- ВИД 2: ИНТЕГРИРОВАННЫЙ ВЫБОР КАРТ (EFT LOCATION SELECT)
+    -- ───────────────────────────────────────────────────────────
+    local mapsWrap = vgui.Create("DPanel", f)
+    mapsWrap:SetVisible(false)
+    mapsWrap.Paint = function() end
+
+    local mapsHead = vgui.Create("DPanel", mapsWrap)
+    mapsHead.Paint = function(_, w, h)
+        surface.SetDrawColor(12, 14, 12, 230)
+        surface.DrawRect(0, 0, w, h)
+        surface.SetDrawColor(196, 102, 34, 230)
+        surface.DrawRect(0, 0, 3, h)
+        surface.SetDrawColor(66, 72, 60, 210)
+        surface.DrawOutlinedRect(0, 0, w, h, 1)
+        draw.SimpleText("ВЫБОР ЛОКАЦИИ", "ZDFHub.ModalTitle", 16, h * 0.5, Color(238, 234, 218), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+
+    local btnBack = vgui.Create("DButton", mapsHead)
+    btnBack:SetText("")
+    btnBack.Paint = function(s, w, h)
+        local hov = s:IsHovered()
+        surface.SetDrawColor(hov and Color(155, 156, 143, 240) or Color(24, 28, 24, 235))
+        surface.DrawRect(0, 0, w, h)
+        surface.SetDrawColor(hov and Color(232, 208, 154) or Color(78, 84, 72))
+        surface.DrawOutlinedRect(0, 0, w, h, 1)
+        draw.SimpleText("◄ НАЗАД", "ZDFHub.BarAct", w * 0.5, h * 0.5, hov and Color(16, 16, 14) or Color(224, 222, 210), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+    btnBack.DoClick = function()
+        playHubUI("ui_back")
+        triggerTransition()
+        f:SetHubView("menu")
+    end
+
+    local searchWrap = vgui.Create("DPanel", mapsHead)
+    searchWrap.Paint = function(_, w, h)
+        surface.SetDrawColor(10, 12, 10, 245)
+        surface.DrawRect(0, 0, w, h)
+        surface.SetDrawColor(mapSearch ~= "" and Color(200, 174, 120) or Color(66, 72, 60))
+        surface.DrawOutlinedRect(0, 0, w, h, 1)
+    end
+    local searchBox = vgui.Create("DTextEntry", searchWrap)
+    searchBox:SetFont("ZDFHub.Bar")
+    searchBox:SetTextColor(Color(232, 228, 216))
+    searchBox:SetCursorColor(Color(200, 174, 120))
+    searchBox:SetDrawBackground(false)
+    searchBox:SetPlaceholderText("Поиск карты...")
+    if searchBox.SetPlaceholderColor then searchBox:SetPlaceholderColor(Color(112, 118, 108)) end
+    searchBox:SetUpdateOnType(true)
+    searchBox.OnGetFocus = function()
+        if IsValid(f) then f:SetKeyboardInputEnabled(true) end
+    end
+    searchBox.OnLoseFocus = function()
+        if IsValid(f) then f:SetKeyboardInputEnabled(false) end
+    end
+    searchBox.OnValueChange = function(_, val)
+        mapSearch = string.Trim(string.lower(val or ""))
+        if f.RebuildMapGrid then f:RebuildMapGrid() end
+    end
+
+    local filterBtns = {}
+    local filterDefs = {
+        { id = "all",    lbl = "ВСЕ"    },
+        { id = "bunker", lbl = "БУНКЕР" },
+        { id = "raid",   lbl = "РЕЙД"   },
+    }
+    for _, fd in ipairs(filterDefs) do
+        local fb = vgui.Create("DButton", mapsHead)
+        fb:SetText("")
+        fb._id = fd.id
+        fb.Paint = function(s, w, h)
+            local act = (mapFilter == s._id)
+            local hov = s:IsHovered()
+            surface.SetDrawColor(act and Color(196, 102, 34, 225) or (hov and Color(42, 46, 40, 235) or Color(20, 24, 20, 235)))
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(act and Color(240, 158, 72) or Color(66, 72, 60))
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            draw.SimpleText(fd.lbl, "ZDFHub.Micro", w * 0.5, h * 0.5, act and Color(18, 14, 10) or Color(216, 214, 202), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+        fb.DoClick = function()
+            playHubUI("ui_click")
+            mapFilter = fd.id
+            if f.RebuildMapGrid then f:RebuildMapGrid() end
+        end
+        filterBtns[#filterBtns + 1] = fb
+    end
+
+    -- Сетка карт (левая колонка)
+    local mapScroll = vgui.Create("DScrollPanel", mapsWrap)
+    local vbar = mapScroll:GetVBar()
+    if IsValid(vbar) then
+        vbar:SetWide(6)
+        vbar.Paint = function(_, w, h) surface.SetDrawColor(14, 16, 14, 180); surface.DrawRect(0, 0, w, h) end
+        vbar.btnUp.Paint = function() end
+        vbar.btnDown.Paint = function() end
+        vbar.btnGrip.Paint = function(s, w, h)
+            surface.SetDrawColor(s:IsHovered() and Color(200, 174, 120) or Color(78, 84, 72))
+            surface.DrawRect(0, 0, w, h)
+        end
+    end
+    local mapCanvas = vgui.Create("DPanel", mapScroll)
+    mapCanvas.Paint = function() end
+
+    -- Правая панель брифинга выбранной карты
+    local brief = vgui.Create("DPanel", mapsWrap)
+    local deployBtn
+    local function doDeployMap(targetMap)
+        targetMap = string.Trim(tostring(targetMap or ""))
+        if targetMap == "" then return end
+        local curLower = string.lower(game.GetMap() or "")
+        if string.lower(targetMap) == curLower then
+            playHubUI("raid_start")
+            net.Start("ZDF_Ext_HubDeploy"); net.SendToServer()
+        else
+            if E.IsAdmin and not E.IsAdmin(LocalPlayer()) then
+                playHubUI("ui_back")
+                return
+            end
+            playHubUI("raid_start")
+            net.Start("ZDF_Ext_AdminCmd")
+                net.WriteString("start_raid")
+                net.WriteString(targetMap)
+            net.SendToServer()
+        end
+    end
+
+    brief.Paint = function(_, w, h)
+        local curLower = string.lower(game.GetMap() or "")
+        local bunkerLower = string.lower((E.GetCachedBunkerMap and E.GetCachedBunkerMap()) or (E.GetBunkerMap and E.GetBunkerMap()) or "gm_construct")
+        local sel = mapSelected or game.GetMap()
+        local isCur = (string.lower(sel) == curLower)
+        local isBunk = (string.lower(sel) == bunkerLower)
+
+        surface.SetDrawColor(12, 14, 12, 236)
+        surface.DrawRect(0, 0, w, h)
+        surface.SetDrawColor(isCur and Color(118, 196, 132, 220) or Color(196, 102, 34, 220))
+        surface.DrawRect(0, 0, w, 2)
+        surface.SetDrawColor(68, 74, 62, 225)
+        surface.DrawOutlinedRect(0, 0, w, h, 1)
+
+        -- Превью выбранной карты
+        local pvH = math.Clamp(math.floor(h * 0.34), 110, 210)
+        local thumb = E.GetMapThumb and E.GetMapThumb(sel) or nil
+        if thumb then
+            surface.SetDrawColor(255, 255, 255, 235)
+            surface.SetMaterial(thumb)
+            surface.DrawTexturedRect(12, 12, w - 24, pvH)
+        else
+            surface.SetDrawColor(18, 22, 18, 255)
+            surface.DrawRect(12, 12, w - 24, pvH)
+            surface.SetDrawColor(46, 54, 44, 180)
+            local cx, cy = 12 + (w - 24) * 0.5, 12 + pvH * 0.5
+            surface.DrawLine(cx - 28, cy, cx + 28, cy)
+            surface.DrawLine(cx, cy - 28, cx, cy + 28)
+            surface.DrawOutlinedRect(cx - 22, cy - 22, 44, 44, 1)
+            draw.SimpleText("НЕТ ПРЕВЬЮ", "ZDFHub.Micro", cx, cy + 36, Color(120, 128, 116), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+        surface.SetDrawColor(68, 74, 62, 220)
+        surface.DrawOutlinedRect(12, 12, w - 24, pvH, 1)
+
+        local y = 26 + pvH
+        draw.SimpleText(string.upper(sel), "ZDFHub.ModalTitle", 16, y, Color(238, 234, 218), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        y = y + 22
+        local subTxt = isCur and "ТЕКУЩАЯ КАРТА  •  МГНОВЕННАЯ ВЫСАДКА" or (isBunk and "БАЗА / БУНКЕР  •  ПЕРЕХОД" or "ЗОНА ВЫСАДКИ  •  СМЕНА КАРТЫ")
+        local subCol = isCur and Color(138, 212, 148) or (isBunk and Color(228, 202, 136) or Color(224, 152, 86))
+        draw.SimpleText(subTxt, "ZDFHub.Micro", 16, y, subCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        y = y + 22
+
+        -- Сводка правил рейда
+        local dmLabel = E.GetDeathModeLabel and E.GetDeathModeLabel() or "ХАРДКОР"
+        local timerTxt = (E.CV and E.CV.raidTimer) and fmtDurSimple(E.CV.raidTimer:GetInt()) or "∞"
+        local extTxt = (E.CV and E.CV.extractTime) and (E.CV.extractTime:GetInt() .. " сек.") or "7 сек."
+        local lootTxt = (E.CV and E.CV.lootMult) and string.format("%.1f×", E.CV.lootMult:GetFloat()) or "1.0×"
+        local wtTxt = (E.CV and E.CV.weightMax) and (E.CV.weightMax:GetInt() .. " кг") or "45 кг"
+        local rows = {
+            { "РЕЖИМ ПОТЕРЬ", dmLabel },
+            { "ТАЙМЕР РЕЙДА", timerTxt },
+            { "ЭВАКУАЦИЯ",    extTxt },
+            { "МНОЖИТЕЛЬ ЛУТА", lootTxt },
+            { "МАКС. ВЕС",    wtTxt },
+        }
+        for _, rr in ipairs(rows) do
+            if y + 26 > h - 98 then break end
+            surface.SetDrawColor(20, 24, 20, 220)
+            surface.DrawRect(14, y, w - 28, 26)
+            surface.SetDrawColor(48, 54, 44, 190)
+            surface.DrawOutlinedRect(14, y, w - 28, 26, 1)
+            draw.SimpleText(rr[1], "ZDFHub.Micro", 22, y + 13, Color(148, 154, 142), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(rr[2], "ZDFHub.Bar", w - 22, y + 13, Color(228, 222, 202), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            y = y + 30
+        end
+
+        draw.SimpleText("Настройки рейда: gtarkov_set в консоли", "ZDFHub.Micro", w * 0.5, h - 76, Color(142, 148, 136), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+
+    deployBtn = vgui.Create("DButton", brief)
+    deployBtn:SetText("")
+    deployBtn.Paint = function(s, w, h)
+        local curLower = string.lower(game.GetMap() or "")
+        local sel = mapSelected or game.GetMap()
+        local isCur = (string.lower(sel) == curLower)
+        local canGo = isCur or (E.IsAdmin and E.IsAdmin(LocalPlayer()))
+        local hov = s:IsHovered() and canGo
+        local hoverMat = getMat("btn_hover", "zdf_extract/menu/btn_hover_bar.png", "smooth")
+        if not canGo then
+            surface.SetDrawColor(28, 30, 28, 220)
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(66, 70, 64)
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            draw.SimpleText("ТОЛЬКО АДМИНИСТРАТОР", "ZDFHub.Bar", w * 0.5, h * 0.5, Color(142, 146, 136), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
+        if hov and hoverMat then
+            surface.SetDrawColor(255, 255, 255, 248)
+            surface.SetMaterial(hoverMat)
+            surface.DrawTexturedRect(0, 0, w, h)
+            draw.SimpleText(isCur and "ВЫСАДКА (МГНОВЕННО)" or "ПЕРЕЙТИ И ВЫСАДИТЬСЯ", "ZDFHub.BarAct", w * 0.5, h * 0.5, Color(16, 15, 12), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        else
+            surface.SetDrawColor(isCur and Color(42, 86, 48, 240) or Color(168, 86, 28, 235))
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(isCur and Color(118, 196, 132) or Color(238, 154, 72))
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            draw.SimpleText(isCur and "ВЫСАДКА (МГНОВЕННО)" or "ПЕРЕЙТИ И ВЫСАДИТЬСЯ", "ZDFHub.BarAct", w * 0.5, h * 0.5, Color(244, 240, 228), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+    end
+    deployBtn.DoClick = function()
+        doDeployMap(mapSelected or game.GetMap())
+    end
+
+    function f:RebuildMapGrid()
+        if not IsValid(mapCanvas) then return end
+        mapCanvas:Clear()
+
+        local curMap = game.GetMap() or ""
+        local curLower = string.lower(curMap)
+        local bunkerLower = string.lower((E.GetCachedBunkerMap and E.GetCachedBunkerMap()) or (E.GetBunkerMap and E.GetBunkerMap()) or "gm_construct")
+
+        -- Собираем уникальный список карт: текущая всегда первая!
+        local seen = {}
+        local allMaps = {}
+        if curMap ~= "" then
+            seen[curLower] = true
+            allMaps[#allMaps + 1] = curMap
+        end
+        local srvMaps = (E.GetCachedMaps and E.GetCachedMaps()) or {}
+        for _, m in ipairs(srvMaps) do
+            local ml = string.lower(m or "")
+            if ml ~= "" and not seen[ml] then
+                seen[ml] = true
+                allMaps[#allMaps + 1] = m
+            end
+        end
+
+        local filtered = {}
+        for _, m in ipairs(allMaps) do
+            local ml = string.lower(m)
+            local isBunk = (ml == bunkerLower)
+            local passFilter = (mapFilter == "all")
+                or (mapFilter == "bunker" and isBunk)
+                or (mapFilter == "raid" and not isBunk)
+            local passSearch = (mapSearch == "") or (string.find(ml, mapSearch, 1, true) ~= nil)
+            if passFilter and passSearch then
+                filtered[#filtered + 1] = m
+            end
+        end
+
+        if not mapSelected or not seen[string.lower(mapSelected)] then
+            mapSelected = curMap
+        end
+
+        local cw = math.max(300, mapScroll:GetWide() - 12)
+        local gap = 10
+        local cols = (cw >= 640) and 3 or ((cw >= 400) and 2 or 1)
+        local cardW = math.floor((cw - gap * (cols - 1)) / cols)
+        local thumbH = math.floor(cardW * 0.56)
+        local cardH = thumbH + 46
+
+        if #filtered == 0 then
+            local empty = vgui.Create("DPanel", mapCanvas)
+            empty:SetPos(0, 0); empty:SetSize(cw, 90)
+            empty.Paint = function(_, w, h)
+                surface.SetDrawColor(16, 18, 16, 220)
+                surface.DrawRect(0, 0, w, h)
+                surface.SetDrawColor(66, 72, 60)
+                surface.DrawOutlinedRect(0, 0, w, h, 1)
+                draw.SimpleText("Карты по фильтру не найдены", "ZDFHub.Bar", w * 0.5, h * 0.5, Color(168, 174, 162), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+            mapCanvas:SetSize(cw, 100)
+            return
+        end
+
+        for i, m in ipairs(filtered) do
+            local col = (i - 1) % cols
+            local row = math.floor((i - 1) / cols)
+            local card = vgui.Create("DButton", mapCanvas)
+            card:SetPos(col * (cardW + gap), row * (cardH + gap))
+            card:SetSize(cardW, cardH)
+            card:SetText("")
+            local isCur = (string.lower(m) == curLower)
+            local isBunk = (string.lower(m) == bunkerLower)
+
+            card.Paint = function(s, w, h)
+                local sel = (string.lower(mapSelected or "") == string.lower(m))
+                local hov = s:IsHovered()
+                surface.SetDrawColor(sel and Color(40, 38, 28, 246) or (hov and Color(28, 32, 26, 242) or Color(16, 18, 16, 232)))
+                surface.DrawRect(0, 0, w, h)
+
+                local thumb = E.GetMapThumb and E.GetMapThumb(m) or nil
+                if thumb then
+                    surface.SetDrawColor(255, 255, 255, sel and 255 or (hov and 240 or 205))
+                    surface.SetMaterial(thumb)
+                    surface.DrawTexturedRect(2, 2, w - 4, thumbH)
+                else
+                    surface.SetDrawColor(20, 24, 20, 255)
+                    surface.DrawRect(2, 2, w - 4, thumbH)
+                    local cx, cy = w * 0.5, 2 + thumbH * 0.5
+                    surface.SetDrawColor(48, 56, 46, 190)
+                    surface.DrawLine(cx - 18, cy, cx + 18, cy)
+                    surface.DrawLine(cx, cy - 18, cx, cy + 18)
+                    surface.DrawOutlinedRect(cx - 14, cy - 14, 28, 28, 1)
+                end
+
+                local badgeTxt = isCur and "ТЕКУЩАЯ" or (isBunk and "БУНКЕР" or "РЕЙД")
+                local badgeCol = isCur and Color(118, 196, 132) or (isBunk and Color(224, 196, 108) or Color(224, 138, 72))
+                surface.SetFont("ZDFHub.Micro")
+                local bbw = surface.GetTextSize(badgeTxt) + 12
+                surface.SetDrawColor(10, 12, 10, 230)
+                surface.DrawRect(w - bbw - 7, 7, bbw, 18)
+                surface.SetDrawColor(badgeCol)
+                surface.DrawOutlinedRect(w - bbw - 7, 7, bbw, 18, 1)
+                draw.SimpleText(badgeTxt, "ZDFHub.Micro", w - 7 - bbw * 0.5, 16, badgeCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+
+                draw.SimpleText(string.upper(m), "ZDFHub.Bar", 10, thumbH + 17, sel and Color(238, 224, 178) or Color(224, 222, 210), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                local hint = sel and "● ВЫБРАНО  •  2×ЛКМ — ВЫСАДКА" or (isCur and "Мгновенный старт" or "ЛКМ — выбрать")
+                draw.SimpleText(hint, "ZDFHub.Micro", 10, thumbH + 34, sel and Color(224, 196, 108) or Color(132, 138, 128), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+
+                surface.SetDrawColor(sel and Color(232, 208, 154) or (hov and Color(160, 150, 118) or Color(64, 70, 58)))
+                surface.DrawOutlinedRect(0, 0, w, h, sel and 2 or 1)
+            end
+            card.DoClick = function()
+                playHubUI("ui_click")
+                mapSelected = m
+            end
+            card.DoDoubleClick = function()
+                mapSelected = m
+                doDeployMap(m)
+            end
+        end
+
+        local rows = math.ceil(#filtered / cols)
+        mapCanvas:SetSize(cw, math.max(120, rows * (cardH + gap)))
+    end
+
+    function f:SetHubView(v)
+        hubView = (v == "maps") and "maps" or "menu"
+        menuWrap:SetVisible(hubView == "menu")
+        mapsWrap:SetVisible(hubView == "maps")
+        if hubView ~= "maps" then
+            f:SetKeyboardInputEnabled(false)
+        else
+            net.Start("ZDF_Ext_AdminCmd")
+                net.WriteString("request_maps"); net.WriteString("")
+            net.SendToServer()
+            f:InvalidateLayout(true)
+            f:RebuildMapGrid()
+        end
+    end
+
     f.PerformLayout = function(_, w, h)
         local sh = ensureFonts()
-        local barH = 34
-        taskBar:SetPos(0, h - barH)
-        taskBar:SetSize(w, barH)
+        menuWrap:SetPos(0, 0); menuWrap:SetSize(w, h)
+        mapsWrap:SetPos(0, 0); mapsWrap:SetSize(w, h)
 
-        local lx = 0
-        for _, it in ipairs(barLeftBtns) do
-            it.btn:SetPos(lx, 0)
-            it.btn:SetSize(it.w, barH)
-            lx = lx + it.w
-        end
-        squadBadge:SetPos(lx + 4, 0)
-        squadBadge:SetSize(250, barH)
-
-        local rx = w
-        for i = #barRightBtns, 1, -1 do
-            local it = barRightBtns[i]
-            rx = rx - it.w
-            it.btn:SetPos(rx, 0)
-            it.btn:SetSize(it.w, barH)
-        end
-
-        if IsValid(mp) then
-            mp:SetPos(w - 442, h - barH - 30)
-        end
-
-        -- Центрированные кнопки EFT строго под логотипом и оранжевой плашкой
-        local logoW = math.Clamp(math.floor(w * 0.44), 480, 760)
+        -- Меню: строгая горизонтальная центровка логотипа, плашки и 3 кнопок
+        local logoW = math.Clamp(math.floor(w * 0.42), 460, 720)
         local logoH = math.floor(logoW * 0.25)
-        local logoY = math.max(28, math.floor(h * 0.065))
+        local logoY = math.max(26, math.floor(h * 0.085))
         local bannerY = logoY + logoH + math.floor(18 * sh)
         local bannerH = math.floor(54 * sh)
-        local btnW = math.Clamp(math.floor(430 * sh), 320, 500)
-        local btnH = math.Clamp(math.floor(50 * sh), 38, 54)
-        local btnGap = math.max(4, math.floor(8 * sh))
-        local y0 = bannerY + bannerH + math.floor(24 * sh)
-        -- Гарантируем, что стек не залезает на нижний бар на маленьких экранах
-        local maxBottom = h - barH - 54
-        local stackH = #mainBtns * btnH + (#mainBtns - 1) * btnGap
-        if y0 + stackH > maxBottom then
-            btnH = math.max(32, math.floor((maxBottom - y0 - (#mainBtns - 1) * 4) / #mainBtns))
-            btnGap = 4
-        end
+        local btnW = math.Clamp(math.floor(420 * sh), 320, 480)
+        local btnH = math.Clamp(math.floor(52 * sh), 44, 58)
+        local btnGap = math.max(8, math.floor(12 * sh))
+        local y0 = bannerY + bannerH + math.floor(34 * sh)
         local bx = math.floor((w - btnW) * 0.5)
         for i, b in ipairs(mainBtns) do
             b:SetPos(bx, y0 + (i - 1) * (btnH + btnGap))
             b:SetSize(btnW, btnH)
         end
+
+        if IsValid(mp) then
+            mp:SetPos(w - 442, h - 32)
+        end
+
+        -- Экран выбора карт
+        local pad = 28
+        local innerW = w - pad * 2
+        local headH = 48
+        mapsHead:SetPos(pad, 24); mapsHead:SetSize(innerW, headH)
+        btnBack:SetPos(innerW - 116, 8); btnBack:SetSize(106, 32)
+
+        local fx = innerW - 126
+        for i = #filterBtns, 1, -1 do
+            fx = fx - 82
+            filterBtns[i]:SetPos(fx, 8); filterBtns[i]:SetSize(78, 32)
+        end
+        local sW = math.Clamp(fx - 260, 140, 280)
+        searchWrap:SetPos(fx - sW - 14, 8); searchWrap:SetSize(sW, 32)
+        searchBox:SetPos(8, 2); searchBox:SetSize(sW - 16, 28)
+
+        local bodyY = 84
+        local bodyH = math.max(200, h - bodyY - 22)
+        local briefW = math.Clamp(math.floor(innerW * 0.34), 300, 420)
+        local gridW = innerW - briefW - 14
+        mapScroll:SetPos(pad, bodyY); mapScroll:SetSize(gridW, bodyH)
+        brief:SetPos(pad + gridW + 14, bodyY); brief:SetSize(briefW, bodyH)
+        deployBtn:SetPos(14, bodyH - 58); deployBtn:SetSize(briefW - 28, 44)
+        if hubView == "maps" then
+            f:RebuildMapGrid()
+        end
     end
+    f:SetHubView(hubView)
     f:InvalidateLayout(true)
 
     f.Paint = function(self, w, h)
         local now = RealTime()
-        local dt = math.Clamp(now - (self._lastFrame or now), 0, 0.1)
-        self._lastFrame = now
         local sh = ensureFonts()
 
-        -- Плавное затухание блюр-импульса при возврате/открытии экранов
-        trans.blurPulse = math.max(0, trans.blurPulse - dt * 2.6)
-        local enterElapsed = now - (trans.enterAt or 0)
-        local enterFade = math.Clamp(enterElapsed / 0.38, 0, 1)
-        local blurAmt = 1.9 + (1 - enterFade) * 4.5 + trans.blurPulse * 4.8
+        -- Фон (DOF-блюр, цветокор, виньетка, дым и пыль) рисуется в HUDPaintBackground,
+        -- чтобы чат (CHudChat) и уведомления всегда оставались чёткими поверх размытия!
+        if hubView == "maps" then return end
 
-        -- 1. Кинематографичный DOF-блюр живой карты GMod
-        drawSceneBlur(self, blurAmt, (blurAmt > 3.2) and 3 or 2)
-
-        -- 2. Холодно-оливковый цветокор + виньетка (как в Tarkov menu)
-        surface.SetDrawColor(8, 12, 11, math.floor(88 + (1 - enterFade) * 65 + trans.blurPulse * 55))
-        surface.DrawRect(0, 0, w, h)
-        -- Верхний и нижний градиенты для контраста логотипа и кнопок
-        for i = 0, 12 do
-            local k = 1 - i / 12
-            surface.SetDrawColor(5, 7, 6, math.floor(135 * k * k))
-            surface.DrawRect(0, math.floor(i * h * 0.028), w, math.ceil(h * 0.028) + 1)
-            surface.SetDrawColor(5, 7, 6, math.floor(210 * k * k))
-            local by = math.floor(h - (i + 1) * h * 0.036)
-            surface.DrawRect(0, by, w, math.ceil(h * 0.036) + 1)
-        end
-        -- Мягкое затемнение по бокам
-        for i = 0, 10 do
-            local k = 1 - i / 10
-            surface.SetDrawColor(4, 6, 5, math.floor(115 * k * k))
-            local sw = math.ceil(w * 0.025) + 1
-            surface.DrawRect(math.floor(i * w * 0.025), 0, sw, h)
-            surface.DrawRect(math.floor(w - (i + 1) * w * 0.025), 0, sw, h)
-        end
-
-        -- 3. Дрейфующий дым и летающая пыль/боке
-        drawAtmosphereFX(w, h, dt, now)
-
-        -- 4. Логотип GTARKOV (с микро-дыханием и встречным параллаксом)
-        local logoW = math.Clamp(math.floor(w * 0.44), 480, 760)
+        -- 1. Логотип GTARKOV (строго по центру, без горизонтального смещения)
+        local logoW = math.Clamp(math.floor(w * 0.42), 460, 720)
         local logoH = math.floor(logoW * 0.25)
-        local breath = 1.0 + math.sin(now * 0.35) * 0.005
+        local breath = 1.0 + math.sin(now * 0.35) * 0.004
         local dw, dh = logoW * breath, logoH * breath
-        local lx = math.floor((w - dw) * 0.5 - parallax.x * 16)
-        local ly = math.floor(math.max(28, h * 0.065) - (dh - logoH) * 0.5 - parallax.y * 8)
+        local logoY = math.max(26, math.floor(h * 0.085))
+        local lx = math.floor((w - dw) * 0.5)
+        local ly = math.floor(logoY - (dh - logoH) * 0.5)
 
         local logoMat = getMat("logo", "zdf_extract/menu/gtarkov_logo.png", "smooth")
         if logoMat then
-            -- Мягкая тень для идеальной читаемости даже на ярких картах
             surface.SetMaterial(logoMat)
             surface.SetDrawColor(0, 0, 0, 155)
             surface.DrawTexturedRect(lx + 2, ly + 4, dw, dh)
-            surface.SetDrawColor(238, 240, 232, math.floor(245 * enterFade))
+            surface.SetDrawColor(238, 240, 232, 245)
             surface.DrawTexturedRect(lx, ly, dw, dh)
         else
             draw.SimpleText("GTARKOV", "ZDFHub.Title", w * 0.5, ly + dh * 0.5, Color(235, 235, 224), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
-        -- 5. Оранжевая плашка «В разработке» (точная палитра EFT: rgb 196,102,34)
+        -- 2. Оранжевая плашка «В разработке» + напоминание про настройку gtarkov_set
         local banTitle = "Внимание! Проект GTarkov всё ещё находится в разработке."
-        local banSub   = "Часть механик и интерфейса ещё дорабатывается. Возможны баги — спасибо за тест!"
+        local banSub   = "Часть механик дорабатывается. Перед рейдом настройте режим под себя: gtarkov_set в консоли!"
         surface.SetFont("ZDFHub.BannerTitle")
         local btw1 = surface.GetTextSize(banTitle)
         surface.SetFont("ZDFHub.BannerSub")
@@ -1093,82 +1459,160 @@ local function createHubPanel()
         local bannerW = math.min(math.max(math.floor(940 * sh), math.max(btw1, btw2) + padL + padR), w - 48)
         local bannerH = math.floor(54 * sh)
         local bannerX = math.floor((w - bannerW) * 0.5)
-        local bannerY = math.max(28, math.floor(h * 0.065)) + logoH + math.floor(18 * sh)
-        local ba = math.floor(218 * enterFade)
-        surface.SetDrawColor(196, 102, 34, ba)
+        local bannerY = logoY + logoH + math.floor(18 * sh)
+        surface.SetDrawColor(196, 102, 34, 224)
         surface.DrawRect(bannerX, bannerY, bannerW, bannerH)
-        surface.SetDrawColor(240, 158, 72, math.floor(90 * enterFade))
+        surface.SetDrawColor(240, 158, 72, 95)
         surface.DrawRect(bannerX, bannerY, bannerW, 1)
-        surface.SetDrawColor(84, 38, 12, math.floor(165 * enterFade))
+        surface.SetDrawColor(84, 38, 12, 165)
         surface.DrawRect(bannerX, bannerY + bannerH - 1, bannerW, 1)
 
         local warnMat = getMat("ico_warn_hex", "zdf_extract/menu/ico_warn_hex.png", "smooth")
         local wSz = math.floor(32 * sh)
         local textX = bannerX + padL
         if warnMat then
-            surface.SetDrawColor(255, 255, 255, math.floor(245 * enterFade))
+            surface.SetDrawColor(255, 255, 255, 245)
             surface.SetMaterial(warnMat)
             surface.DrawTexturedRect(bannerX + math.floor(14 * sh), bannerY + math.floor((bannerH - wSz) * 0.5), wSz, wSz)
         end
-        draw.SimpleText(banTitle, "ZDFHub.BannerTitle", textX, bannerY + math.floor(bannerH * 0.34), Color(18, 14, 10, math.floor(250 * enterFade)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText(banSub,   "ZDFHub.BannerSub",   textX, bannerY + math.floor(bannerH * 0.72), Color(32, 22, 14, math.floor(235 * enterFade)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(banTitle, "ZDFHub.BannerTitle", textX, bannerY + math.floor(bannerH * 0.34), Color(18, 14, 10, 250), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(banSub,   "ZDFHub.BannerSub",   textX, bannerY + math.floor(bannerH * 0.72), Color(32, 22, 14, 238), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
-        -- 6. Микро-строка версии/карты прямо над нижним баром (как «SPT 4.1.6» в EFT)
-        local verLine = string.format("GTarkov 0.1  •  %s%s  •  [TAB] Инвентарь  •  [H] Здоровье  •  [F4] Настройки",
-            string.upper(game.GetMap()), isBunkerMap and " (БУНКЕР)" or "")
-        draw.SimpleText(verLine, "ZDFHub.Micro", 14, h - 48, Color(168, 174, 162, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        -- 3. Микро-строка версии/карты над нижним баром (без F4!)
+        local isBunk = E.IsBunkerMap and E.IsBunkerMap() or false
+        local verLine = string.format("GTarkov 0.1  •  %s%s  •  [TAB] Инвентарь  •  [H] Здоровье  •  gtarkov_set — настройки",
+            string.upper(game.GetMap()), isBunk and " (БУНКЕР)" or "")
+        draw.SimpleText(verLine, "ZDFHub.Micro", 14, h - 16, Color(168, 174, 162, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 
     hubPanel = f
-    print("[GTarkov HUB] Анимированное меню создано на " .. game.GetMap())
+    print("[GTarkov HUB] Анимированное меню (интеграция + карты) создано на " .. game.GetMap())
     return f
 end
+
+-- Обновляем сетку карт в реальном времени при ответе сервера
+E.OnMapsUpdated = function()
+    if IsValid(hubPanel) and hubView == "maps" and hubPanel.RebuildMapGrid then
+        hubPanel:RebuildMapGrid()
+    end
+end
+
+-- Фон хаба (размытие, цветокор, виньетка, дым и пыль) рисуем ДО чата (HUDPaintBackground),
+-- чтобы сообщения чата и уведомления всегда оставались резкими поверх меню.
+local _lastBgFX = 0
+hook.Add("HUDPaintBackground", "ZDF_Ext_MenuHubFX", function()
+    if not inHub() or isInvVisible() or gui.IsGameUIVisible() then return end
+    local now = RealTime()
+    local dt = math.Clamp(now - (_lastBgFX > 0 and _lastBgFX or now), 0, 0.1)
+    _lastBgFX = now
+    local w, h = ScrW(), ScrH()
+    local baseBlur = (hubView == "maps") and 3.6 or 1.9
+    drawSceneBlur(baseBlur, (baseBlur > 3.2) and 3 or 2)
+
+    surface.SetDrawColor(8, 12, 11, (hubView == "maps") and 140 or 88)
+    surface.DrawRect(0, 0, w, h)
+    for i = 0, 12 do
+        local k = 1 - i / 12
+        surface.SetDrawColor(5, 7, 6, math.floor(135 * k * k))
+        surface.DrawRect(0, math.floor(i * h * 0.028), w, math.ceil(h * 0.028) + 1)
+        surface.SetDrawColor(5, 7, 6, math.floor(205 * k * k))
+        local by = math.floor(h - (i + 1) * h * 0.036)
+        surface.DrawRect(0, by, w, math.ceil(h * 0.036) + 1)
+    end
+    for i = 0, 10 do
+        local k = 1 - i / 10
+        surface.SetDrawColor(4, 6, 5, math.floor(115 * k * k))
+        local sw = math.ceil(w * 0.025) + 1
+        surface.DrawRect(math.floor(i * w * 0.025), 0, sw, h)
+        surface.DrawRect(math.floor(w - (i + 1) * w * 0.025), 0, sw, h)
+    end
+
+    drawAtmosphereFX(w, h, dt, now)
+end)
 
 hook.Add("Think", "ZDF_Ext_MenuHubThink", function()
     local hub = inHub()
     setTHHudHidden(hub)
     updateMenuMusic(hub)
 
-    local other = hub and anyOtherUIOpen() or false
-    if hub and ((not trans.wasHub) or (trans.wasOtherUI and not other)) then
-        trans.enterAt = RealTime()
-        trans.blurPulse = math.max(trans.blurPulse, 0.55)
+    -- Постоянный нижний бар: виден в хабе, меню, выборе карт И поверх инвентаря/торговли/барахолки!
+    local modalOpen = gui.IsGameUIVisible()
+        or (IsValid(E._RaidFrame) and E._RaidFrame:IsVisible())
+        or (IsValid(E._ResultFrame) and E._ResultFrame:IsVisible())
+        or (IsValid(E._ModFrame) and E._ModFrame:IsVisible())
+    local showBar = hub and not modalOpen
+    if showBar then
+        if not IsValid(bottomBar) then
+            createBottomBar()
+        else
+            local needY = ScrH() - E.HUB_BAR_H
+            if bottomBar:GetWide() ~= ScrW() or bottomBar:GetTall() ~= E.HUB_BAR_H then
+                bottomBar:SetSize(ScrW(), E.HUB_BAR_H)
+                bottomBar:SetPos(0, needY)
+                bottomBar:InvalidateLayout(true)
+            end
+            if not bottomBar:IsVisible() then
+                bottomBar:SetVisible(true)
+                bottomBar:MakePopup()
+                bottomBar:SetKeyboardInputEnabled(false)
+                bottomBar:SetMouseInputEnabled(true)
+                E.RaiseHubBottomBar()
+            end
+        end
+    elseif IsValid(bottomBar) then
+        if hub then
+            bottomBar:SetVisible(false)
+        else
+            bottomBar:Remove()
+            bottomBar = nil
+            E._HubBottomBar = nil
+        end
     end
+
+    local other = hub and anyOtherUIOpen() or false
     trans.wasHub = hub
     trans.wasOtherUI = other
 
-    local shouldShow = hub and not other
-    if shouldShow then
+    local shouldShowHub = hub and not other
+    if shouldShowHub then
         if not IsValid(hubPanel) then
             createHubPanel()
-        elseif not hubPanel:IsVisible() then
-            hubPanel:SetVisible(true)
-            hubPanel:MakePopup()
-            hubPanel:SetKeyboardInputEnabled(false)
-            hubPanel:SetMouseInputEnabled(true)
-            hubPanel:InvalidateLayout(true)
-        end
-    else
-        if IsValid(hubPanel) then
-            if hub then
-                hubPanel:SetVisible(false)
-            else
-                hubPanel:Remove()
-                hubPanel = nil
+        else
+            local needH = math.max(360, ScrH() - E.HUB_BAR_H)
+            if hubPanel:GetWide() ~= ScrW() or hubPanel:GetTall() ~= needH then
+                hubPanel:SetSize(ScrW(), needH)
+                hubPanel:InvalidateLayout(true)
             end
+            if not hubPanel:IsVisible() then
+                hubPanel:SetVisible(true)
+                hubPanel:MakePopup()
+                hubPanel:SetKeyboardInputEnabled(false)
+                hubPanel:SetMouseInputEnabled(true)
+                hubPanel:InvalidateLayout(true)
+                E.RaiseHubBottomBar()
+            end
+        end
+    elseif IsValid(hubPanel) then
+        if hub then
+            hubPanel:SetVisible(false)
+        else
+            hubPanel:Remove()
+            hubPanel = nil
+            hubView = "menu"
         end
     end
 end)
 
 concommand.Add("zdf_hub_status", function()
     local ply = LocalPlayer()
-    print(string.format("[GTarkov HUB] map=%s zdf_menu_hub=%s nw_InHub=%s anyOtherUI=%s panelValid=%s panelVis=%s blur=%s fx=%s",
+    print(string.format("[GTarkov HUB] map=%s view=%s zdf_menu_hub=%s nw_InHub=%s anyOtherUI=%s hubVis=%s barVis=%s blur=%s fx=%s",
         game.GetMap(),
+        tostring(hubView),
         tostring(E.IsMenuHubEnabled and E.IsMenuHubEnabled()),
         tostring(IsValid(ply) and ply:GetNWBool("ZDF_InHub", false)),
         tostring(anyOtherUIOpen()),
-        tostring(IsValid(hubPanel)),
         tostring(IsValid(hubPanel) and hubPanel:IsVisible()),
+        tostring(IsValid(bottomBar) and bottomBar:IsVisible()),
         tostring(cvMenuBlur:GetBool()),
         tostring(cvMenuFX:GetBool())
     ))

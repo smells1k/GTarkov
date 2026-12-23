@@ -600,6 +600,7 @@ local function useItem(ply, fromName, uid, targetPart, reqAmt)
         local used = false
         if d.heal and ply:Health() < ply:GetMaxHealth() then
             ply:SetHealth(math.min(ply:GetMaxHealth(), ply:Health() + d.heal))
+            if E.TM and E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, ply, prof) end
             used = true
         end
         if d.stam and (prof.stamina or 100) < 100 then
@@ -650,6 +651,7 @@ local function useItem(ply, fromName, uid, targetPart, reqAmt)
         prof.water  = math.Clamp((prof.water or 100) + dw, 0, 100)
         if d.heal and ply:Health() < ply:GetMaxHealth() then
             ply:SetHealth(math.min(ply:GetMaxHealth(), ply:Health() + math.Round(d.heal * ratio)))
+            if E.TM and E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, ply, prof) end
         end
         if d.stam then prof.stamina = math.min(100, (prof.stamina or 100) + math.Round(d.stam * ratio)) end
         if d.buff then ply._zdfStimUntil = CurTime() + math.Round(d.buff * ratio) end

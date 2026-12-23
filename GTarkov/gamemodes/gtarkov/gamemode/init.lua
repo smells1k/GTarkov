@@ -15,12 +15,7 @@ function GM:PlayerLoadout(ply)
     return true
 end
 
-function GM:ShowSpare2(ply)
-    -- [F4] — Терминал вылазок и настройки админа
-    if ZDF and ZDF.Extract and ZDF.Extract.OpenRaidMenu then
-        ZDF.Extract.OpenRaidMenu(ply)
-    end
-end
+-- [F4] больше не открывает меню вылазок — настройки открываются командой gtarkov_set в консоли
 
 function GM:ShowTeam(ply)
     -- [F2] — быстрое открытие инвентаря / схрона (напрямую через net, без хрупкого ConCommand)

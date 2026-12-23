@@ -64,7 +64,7 @@ end
 if SERVER then
     local hooksInstalled = false
 
-    -- Единый список ConVar TarkovHealth, которыми может управлять админ из меню [F4]
+    -- Единый список ConVar TarkovHealth, которыми может управлять админ из меню gtarkov_set
     TM.ALLOWED_TH_CVARS = {
         tarkov_health_real_hp        = true,
         tarkov_health_bleeding       = true,
@@ -228,25 +228,17 @@ if SERVER then
                     local prof = E.Profiles and E.Profiles[ply]
                     if not prof then continue end
                     if bunkerGod then
-                        local st = ply.TH
-                        local needsHeal = false
-                        if st and st.hp and st.max then
-                            if st.dead then needsHeal = true end
-                            if not needsHeal then
-                                for _, p in ipairs(PART_ORDER) do
-                                    if (st.hp[p] or 0) < (st.max[p] or 1) - 0.5 or ((st.cond and st.cond[p]) or 0) ~= 0 then
-                                        needsHeal = true; break
-                                    end
-                                end
+                        -- GodMode в бункере/меню защищает от НОВОГО урона, но НЕ лечит автоматически
+                        -- ранения, выбитые конечности, кровотечения и переломы, вынесенные из рейда!
+                        if survOn then
+                            local en = TarkovHealth.GetEnergy and TarkovHealth.GetEnergy(ply)
+                            local hy = TarkovHealth.GetHydration and TarkovHealth.GetHydration(ply)
+                            if en and prof.hunger then prof.hunger = math.Clamp(tonumber(prof.hunger) or en, 0, 100) end
+                            if hy and prof.water then prof.water = math.Clamp(tonumber(prof.water) or hy, 0, 100) end
+                            if math.abs((en or 100) - (prof.hunger or 100)) > 0.6 or math.abs((hy or 100) - (prof.water or 100)) > 0.6 then
+                                TarkovHealth.SetSurvival(ply, prof.hunger or 100, prof.water or 100)
                             end
                         end
-                        if needsHeal then
-                            TM.HealFullForBunker(ply)
-                        elseif survOn and ((TarkovHealth.GetEnergy(ply) or 100) < 99.5 or (TarkovHealth.GetHydration(ply) or 100) < 99.5) then
-                            TarkovHealth.SetSurvival(ply, 100, 100)
-                        end
-                        prof.hunger = 100
-                        prof.water = 100
                     else
                         if survOn then
                             local en = TarkovHealth.GetEnergy and TarkovHealth.GetEnergy(ply)
@@ -562,7 +554,101 @@ if SERVER then
         if hy then prof.water = math.Clamp(hy, 0, 100) end
     end
 
-    -- Полное восстановление тела/воды/еды при заходе в бункер
+    -- Сохранение точного состояния HP, конечностей, кровотечений, переломов, еды и воды из рейда
+    function TM.CaptureHealthState(ply, prof)
+        if not IsValid(ply) or not prof then return end
+        prof.hp = math.max(1, math.floor(ply:Health()))
+        prof.maxHp = math.max(1, math.floor(ply:GetMaxHealth()))
+        if TM.HasSurvival() then
+            local en = TarkovHealth.GetEnergy and TarkovHealth.GetEnergy(ply)
+            local hy = TarkovHealth.GetHydration and TarkovHealth.GetHydration(ply)
+            if en then prof.hunger = math.Clamp(en, 0, 100) end
+            if hy then prof.water = math.Clamp(hy, 0, 100) end
+        end
+        if TM.HasHealth() and ply.TH and ply.TH.hp then
+            local src = ply.TH
+            local snap = { hp = {}, max = {}, cap = {}, cond = {} }
+            for _, p in ipairs(PART_ORDER) do
+                snap.hp[p]   = math.max(0, tonumber(src.hp[p]) or 0)
+                snap.max[p]  = math.max(1, tonumber(src.max and src.max[p]) or 60)
+                snap.cap[p]  = math.Clamp(tonumber(src.cap and src.cap[p]) or 1, 0.1, 1)
+                snap.cond[p] = math.floor(tonumber(src.cond and src.cond[p]) or 0)
+            end
+            prof.thState = snap
+        end
+    end
+
+    -- Восстановление сохранённого HP/конечностей (ничего не хилит до максимума!)
+    function TM.ApplyHealthState(ply, prof)
+        if not IsValid(ply) or not prof then return end
+        if TM.HasHealth() and prof.thState and prof.thState.hp then
+            if (not ply.TH or not ply.TH.hp) and TarkovHealth.Init then
+                pcall(TarkovHealth.Init, ply, false)
+            end
+            local st = ply.TH
+            if st and st.hp then
+                st.dead = false
+                local totCur, totMax = 0, 0
+                for _, p in ipairs(PART_ORDER) do
+                    local mx = math.max(1, tonumber(prof.thState.max and prof.thState.max[p]) or (st.max and st.max[p]) or 60)
+                    local cap = math.Clamp(tonumber(prof.thState.cap and prof.thState.cap[p]) or 1, 0.1, 1)
+                    local cur = math.Clamp(tonumber(prof.thState.hp[p]) or mx, 0, mx * cap)
+                    st.max[p] = mx
+                    if st.cap then st.cap[p] = cap end
+                    st.hp[p] = cur
+                    if st.cond then st.cond[p] = math.floor(tonumber(prof.thState.cond and prof.thState.cond[p]) or 0) end
+                    totCur = totCur + cur
+                    totMax = totMax + mx
+                end
+                local mirrorHp = math.max(1, math.Round(totCur))
+                st.mirror = mirrorHp
+                ply:SetMaxHealth(math.max(1, math.Round(totMax)))
+                ply:SetHealth(math.Clamp(mirrorHp, 1, ply:GetMaxHealth()))
+                if TarkovHealth.Sync then pcall(TarkovHealth.Sync, ply) end
+            end
+        elseif prof.hp then
+            ply:SetHealth(math.Clamp(math.floor(tonumber(prof.hp) or ply:GetMaxHealth()), 1, ply:GetMaxHealth()))
+        end
+        TM.PushSurvivalToTH(ply, prof)
+    end
+
+    -- После гибели в рейде: без мгновенного повторного убийства (убираем кровотечения/переломы),
+    -- в режиме без потерь — фулл, иначе как в EFT — ранен (~35% HP), чтобы можно было долечиться.
+    function TM.SetPostDeathHealth(ply, prof, fullHeal)
+        if not IsValid(ply) or not prof then return end
+        if fullHeal then
+            TM.HealFullForBunker(ply)
+            prof.hp = ply:GetMaxHealth()
+            prof.thState = nil
+            prof.hunger = 100
+            prof.water = 100
+            return
+        end
+        if TM.HasHealth() then
+            if TarkovHealth.Init then pcall(TarkovHealth.Init, ply, false) end
+            local st = ply.TH
+            if st and st.hp and st.max then
+                st.dead = false
+                local totCur = 0
+                for _, p in ipairs(PART_ORDER) do
+                    local mx = tonumber(st.max[p]) or 60
+                    local cur = math.max(1, math.Round(mx * 0.35))
+                    st.hp[p] = cur
+                    if st.cap then st.cap[p] = 1 end
+                    if st.cond then st.cond[p] = 0 end
+                    totCur = totCur + cur
+                end
+                st.mirror = math.max(1, math.Round(totCur))
+                ply:SetHealth(math.Clamp(st.mirror, 1, ply:GetMaxHealth()))
+                if TarkovHealth.Sync then pcall(TarkovHealth.Sync, ply) end
+            end
+        else
+            ply:SetHealth(math.max(1, math.Round(ply:GetMaxHealth() * 0.35)))
+        end
+        TM.CaptureHealthState(ply, prof)
+    end
+
+    -- Полное восстановление тела/воды/еды (только по явному действию админа «Вылечить всех»)
     function TM.HealFullForBunker(ply)
         if not IsValid(ply) then return end
         ply._zdfPoisonRec = nil

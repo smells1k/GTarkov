@@ -333,7 +333,7 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
     surface.DrawOutlinedRect(tx, 12, topW, topH, 1)
     if inBunker then
         draw.SimpleText("БУНКЕР  //  БЕЗОПАСНАЯ ЗОНА", "ZDF_Ext_Text", sw / 2, 27, Color(200, 174, 120), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        draw.SimpleText("[Tab/I] Схрон и торговец   •   [F4] Терминал вылазки", "ZDF_Ext_Tiny", sw / 2, 44, Color(156, 156, 144), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("[Tab/I] Инвентарь и торговля   •   gtarkov_set — настройки", "ZDF_Ext_Tiny", sw / 2, 44, Color(156, 156, 144), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     else
         local endT = GetGlobalFloat("ZDF_RaidEnd", 0)
         local durT = GetGlobalFloat("ZDF_RaidDuration", 0)

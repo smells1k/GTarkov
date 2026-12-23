@@ -240,8 +240,14 @@ net.Receive("ZDF_Ext_Maps", function()
     local n = net.ReadUInt(12)
     cachedMaps = {}
     for i = 1, n do cachedMaps[#cachedMaps + 1] = net.ReadString() end
+    if E.OnMapsUpdated then E.OnMapsUpdated(cachedMaps, cachedBunkerMap) end
     if IsValid(raidFrame) and raidFrame.Refresh then raidFrame:Refresh() end
 end)
+
+E.GetCachedMaps = function() return cachedMaps end
+E.GetCachedBunkerMap = function() return cachedBunkerMap end
+E.GetMapThumb = getMapThumb
+E.GetMapMeta = getMapMeta
 
 local function sendAdmin(cmd, val, nv)
     net.Start("ZDF_Ext_AdminCmd")
@@ -504,32 +510,27 @@ net.Receive("ZDF_Ext_RaidResult", function()
 end)
 
 -- ═══════════════════════════════════════════════════════════════════
--- ТЕРМИНАЛ БУНКЕРА (СТИЛЬ ESCAPE FROM TARKOV)
+-- НАСТРОЙКИ GTARKOV (ВЫЗОВ ТОЛЬКО ЧЕРЕЗ КОНСОЛЬ: gtarkov_set)
+-- Выбор карт перенесён в интегрированный экран «В РЕЙД» главного меню.
 -- ═══════════════════════════════════════════════════════════════════
-function E.OpenRaidUI(startTab)
+function E.OpenSettingsUI(startTab)
     if IsValid(raidFrame) then
         raidFrame:Close()
         return
     end
     playUI("ui_open")
-    net.Start("ZDF_Ext_AdminCmd")
-        net.WriteString("request_maps"); net.WriteString("")
-    net.SendToServer()
 
     local lp = LocalPlayer()
     local isAdm = E.IsAdmin(lp)
-    local fw = math.min(1080, ScrW() - 28)
-    local fh = math.min(706, ScrH() - 28)
-
-    local searchQuery = ""
-    local activeFilter = "all"
-    local selectedMap = nil
+    local fw = math.min(980, ScrW() - 32)
+    local fh = math.min(676, ScrH() - 32)
 
     local f = vgui.Create("DFrame")
     raidFrame = f
     E._RaidFrame = f
     f:SetSize(fw, fh)
     f:Center()
+    f:SetZPos(120)
     f:SetTitle("")
     f:ShowCloseButton(false)
     f:SetDraggable(true)
@@ -544,34 +545,23 @@ function E.OpenRaidUI(startTab)
         surface.DrawRect(0, 0, w, h)
         surface.SetDrawColor(C.line)
         surface.DrawOutlinedRect(0, 0, w, h, 1)
-        -- Верхняя шапка
+
         surface.SetDrawColor(C.header)
-        surface.DrawRect(1, 1, w - 2, 54)
-        surface.SetDrawColor(C.gold)
+        surface.DrawRect(1, 1, w - 2, 56)
+        surface.SetDrawColor(Color(196, 102, 34))
         surface.DrawRect(0, 0, w, 2)
         surface.SetDrawColor(C.line)
-        surface.DrawRect(0, 55, w, 1)
-        drawBrackets(0, 0, w, h, 14, C.gold)
+        surface.DrawRect(0, 57, w, 1)
+        drawBrackets(0, 0, w, h, 13, C.gold)
 
-        -- Вертикальный тактический маркер возле заголовка
-        surface.SetDrawColor(C.gold)
-        surface.DrawRect(14, 12, 3, 32)
-        draw.SimpleText("ТЕРМИНАЛ ВЫЛАЗОК", "ZDF_Ext_Title", 26, 21, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText("GTARKOV  •  ВЫБОР ЛОКАЦИИ И КОНФИГУРАЦИЯ РЕЙДА", "ZDF_Ext_Tiny", 26, 40, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-
-        -- Баланс игрока в центре шапки
-        local cash = IsValid(lp) and lp:GetNWInt("ZDF_Cash", 0) or 0
-        local cashStr = E.FormatMoney and E.FormatMoney(cash) or ("$" .. cash)
-        local cx = math.floor(w * 0.52)
-        surface.SetDrawColor(C.card)
-        surface.DrawRect(cx - 82, 11, 164, 34)
-        surface.SetDrawColor(C.line)
-        surface.DrawOutlinedRect(cx - 82, 11, 164, 34, 1)
-        draw.SimpleText("БАЛАНС", "ZDF_Ext_Tiny", cx, 20, C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        draw.SimpleText(cashStr, "ZDF_Ext_Small", cx, 35, C.goldHi, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        surface.SetDrawColor(Color(196, 102, 34))
+        surface.DrawRect(14, 13, 3, 32)
+        draw.SimpleText("GTARKOV // НАСТРОЙКИ", "ZDF_Ext_Title", 26, 22, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("КОНСОЛЬ: gtarkov_set  •  " .. (isAdm and "АДМИНИСТРАТОР (ПОЛНЫЙ ДОСТУП)" or "ТОЛЬКО ПРОСМОТР + ЛИЧНЫЙ ЗВУК/МЕНЮ"),
+            "ZDF_Ext_Tiny", 26, 41, isAdm and C.green or C.amber, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 
-    -- Кнопка закрытия ✕
+    -- Закрыть ✕
     local btnClose = vgui.Create("DButton", f)
     btnClose:SetPos(fw - 44, 12); btnClose:SetSize(32, 32); btnClose:SetText("")
     btnClose.Paint = function(s, w, h)
@@ -583,196 +573,65 @@ function E.OpenRaidUI(startTab)
     end
     btnClose.DoClick = function() f:Close() end
 
-    -- Вкладки в шапке
-    local pRaid = vgui.Create("DPanel", f)
-    local pAdmin = vgui.Create("DPanel", f)
-    pRaid:SetPos(12, 64); pRaid:SetSize(fw - 24, fh - 74); pRaid.Paint = function() end
-    pAdmin:SetPos(12, 64); pAdmin:SetSize(fw - 24, fh - 74); pAdmin.Paint = function() end
+    -- Контейнеры 3 вкладок
+    local contentY, contentH = 104, fh - 116
+    local contentW = fw - 28
+    local function mkPage()
+        local p = vgui.Create("DScrollPanel", f)
+        p:SetPos(14, contentY); p:SetSize(contentW, contentH)
+        styleScroll(p)
+        local c = vgui.Create("DPanel", p)
+        c:SetSize(contentW - 14, 480)
+        c.Paint = function() end
+        return p, c
+    end
+    local pRaid, cRaid = mkPage()
+    local pMenu, cMenu = mkPage()
+    local pMed,  cMed  = mkPage()
 
-    local tabRaid, tabAdmin
-    local function setTab(id)
+    local tabBtns = {}
+    local activePage = "raid"
+    local function setPage(id)
+        activePage = id
         pRaid:SetVisible(id == "raid")
-        pAdmin:SetVisible(id == "admin")
-        tabRaid._style = (id == "raid") and "tab_on" or "dark"
-        tabAdmin._style = (id == "admin") and "tab_on" or "dark"
-    end
-    tabRaid = makeBtn(f, "ВЫЛАЗКИ", "tab_on", function() setTab("raid") end, "ZDF_Ext_Small")
-    tabRaid:SetPos(fw - 320, 12); tabRaid:SetSize(128, 32)
-    tabAdmin = makeBtn(f, isAdm and "НАСТРОЙКИ" or "НАСТРОЙКИ (ЛОК)", "dark", function() setTab("admin") end, "ZDF_Ext_Small")
-    tabAdmin:SetPos(fw - 186, 12); tabAdmin:SetSize(134, 32)
-    setTab(startTab == "admin" and "admin" or "raid")
-
-    -- ═══════════════════════════════════════════════════════════
-    -- 1. ВКЛАДКА «ВЫЛАЗКИ» — ПОИСК, ФИЛЬТРЫ, ПРЕВЬЮ КАРТ
-    -- ═══════════════════════════════════════════════════════════
-    local rw, rh = pRaid:GetWide(), pRaid:GetTall()
-
-    local statBar = vgui.Create("DPanel", pRaid)
-    statBar:SetPos(0, 0); statBar:SetSize(rw, 42)
-    statBar.Paint = function(_, w, h)
-        local dm = E.GetDeathMode()
-        local dmCol = dm == 0 and C.green or (dm == 1 and C.amber or C.red)
-        local chips = {
-            { lbl = "БАЗА / БУНКЕР", val = E.GetBunkerMap(),      col = C.goldHi },
-            { lbl = "РЕЖИМ ПОТЕРЬ",  val = E.GetDeathModeLabel(), col = dmCol },
-            { lbl = "ТАЙМЕР РЕЙДА",  val = (E.CV.raidTimer:GetInt() > 0) and fmtDuration(E.CV.raidTimer:GetInt()) or "∞", col = C.blue },
-            { lbl = "ЭВАКУАЦИЯ",     val = E.CV.extractTime:GetInt() .. " сек.", col = C.amber },
-        }
-        local gap = 8
-        local cw = math.floor((w - gap * 3) / 4)
-        for i, ch in ipairs(chips) do
-            local cx = (i - 1) * (cw + gap)
-            surface.SetDrawColor(C.panel)
-            surface.DrawRect(cx, 0, cw, h)
-            surface.SetDrawColor(ch.col.r, ch.col.g, ch.col.b, 175)
-            surface.DrawRect(cx, 0, 3, h)
-            surface.SetDrawColor(C.line)
-            surface.DrawOutlinedRect(cx, 0, cw, h, 1)
-            draw.SimpleText(ch.lbl, "ZDF_Ext_Tiny", cx + 12, 13, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            draw.SimpleText(fitText(ch.val, "ZDF_Ext_Small", cw - 20), "ZDF_Ext_Small", cx + 12, 29, ch.col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        pMenu:SetVisible(id == "menu")
+        pMed:SetVisible(id == "med")
+        for _, tb in ipairs(tabBtns) do
+            tb._active = (tb._id == id)
         end
     end
 
-    local toolBar = vgui.Create("DPanel", pRaid)
-    toolBar:SetPos(0, 50); toolBar:SetSize(rw, 38)
-    toolBar.Paint = function(_, w, h)
-        surface.SetDrawColor(C.panel)
-        surface.DrawRect(0, 0, w, h)
-        surface.SetDrawColor(C.line)
-        surface.DrawOutlinedRect(0, 0, w, h, 1)
-    end
-
-    local searchW = math.min(310, math.floor(rw * 0.34))
-    local searchWrap = vgui.Create("DPanel", toolBar)
-    searchWrap:SetPos(6, 5); searchWrap:SetSize(searchW, 28)
-    searchWrap.Paint = function(_, w, h)
-        surface.SetDrawColor(C.input)
-        surface.DrawRect(0, 0, w, h)
-        surface.SetDrawColor(searchQuery ~= "" and C.gold or C.line)
-        surface.DrawOutlinedRect(0, 0, w, h, 1)
-        surface.SetDrawColor(searchQuery ~= "" and C.gold or C.muted)
-        surface.DrawOutlinedRect(9, 8, 9, 9, 1)
-        surface.DrawLine(17, 16, 21, 20)
-    end
-
-    local searchBox = vgui.Create("DTextEntry", searchWrap)
-    searchBox:SetPos(26, 2); searchBox:SetSize(searchW - 54, 24)
-    searchBox:SetFont("ZDF_Ext_Small")
-    searchBox:SetTextColor(C.pale)
-    searchBox:SetCursorColor(C.gold)
-    searchBox:SetHighlightColor(Color(148, 128, 78, 160))
-    searchBox:SetDrawBackground(false)
-    searchBox:SetPlaceholderText("Поиск локации...")
-    if searchBox.SetPlaceholderColor then searchBox:SetPlaceholderColor(C.dim) end
-    searchBox:SetUpdateOnType(true)
-
-    local btnClrSearch = vgui.Create("DButton", searchWrap)
-    btnClrSearch:SetPos(searchW - 24, 3); btnClrSearch:SetSize(22, 22); btnClrSearch:SetText("")
-    btnClrSearch.Paint = function(s, w, h)
-        if searchQuery == "" then return end
-        draw.SimpleText("✕", "ZDF_Ext_Tiny", w * 0.5, h * 0.5, s:IsHovered() and C.goldHi or C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-    end
-    btnClrSearch.DoClick = function()
-        playUI("ui_click")
-        searchBox:SetValue("")
-        searchQuery = ""
-        if IsValid(f) and f.Refresh then f:Refresh() end
-    end
-
-    searchBox.OnValueChange = function(_, val)
-        searchQuery = string.lower(string.Trim(val or ""))
-        if IsValid(f) and f.Refresh then f:Refresh() end
-    end
-
-    local filterHolder = vgui.Create("DPanel", toolBar)
-    filterHolder:SetPos(searchW + 14, 5); filterHolder:SetSize(rw - searchW - 126, 28)
-    filterHolder.Paint = function() end
-
-    local countLbl = vgui.Create("DPanel", toolBar)
-    countLbl:SetPos(rw - 110, 5); countLbl:SetSize(102, 28)
-    countLbl._shown = 0
-    countLbl._total = 0
-    countLbl.Paint = function(s, w, h)
-        draw.SimpleText(string.format("%d / %d", s._shown, s._total), "ZDF_Ext_Small", w - 4, h * 0.5, C.gold, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
-    end
-
-    local mapScroll = vgui.Create("DScrollPanel", pRaid)
-    mapScroll:SetPos(0, 96); mapScroll:SetSize(rw, rh - 164)
-    styleScroll(mapScroll)
-    local mapCanvas = vgui.Create("DPanel", mapScroll)
-    mapCanvas:SetSize(rw - 12, 300)
-    mapCanvas.Paint = function() end
-
-    -- Нижняя панель навигации и запуска вылазки
-    local botBar = vgui.Create("DPanel", pRaid)
-    botBar:SetPos(0, rh - 60); botBar:SetSize(rw, 60)
-    botBar.Paint = function(_, w, h)
-        surface.SetDrawColor(C.panel)
-        surface.DrawRect(0, 0, w, h)
-        surface.SetDrawColor(C.line)
-        surface.DrawOutlinedRect(0, 0, w, h, 1)
-        drawBrackets(0, 0, w, h, 8, C.gold)
-        local midLeft, midRight = 458, w - 254
-        local avail = midRight - midLeft
-        if avail >= 110 then
-            local cx = math.floor((midLeft + midRight) * 0.5)
-            if selectedMap then
-                local meta = getMapMeta(selectedMap)
-                draw.SimpleText("ЦЕЛЬ ВЫСАДКИ", "ZDF_Ext_Tiny", cx, 19, C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                draw.SimpleText(fitText(selectedMap, "ZDF_Ext_Big", avail - 12), "ZDF_Ext_Big", cx, 40, meta.col, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            else
-                draw.SimpleText(fitText("Выберите локацию выше", "ZDF_Ext_Small", avail - 12), "ZDF_Ext_Small", cx, h * 0.5, C.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            end
+    local tabDefs = {
+        { id = "raid", lbl = "РЕЙД И БАЛАНС" },
+        { id = "menu", lbl = "МЕНЮ И ЗВУК" },
+        { id = "med",  lbl = "МЕДИЦИНА" },
+    }
+    local tabW = 196
+    for i, td in ipairs(tabDefs) do
+        local b = vgui.Create("DButton", f)
+        b:SetPos(14 + (i - 1) * (tabW + 6), 66)
+        b:SetSize(tabW, 30)
+        b:SetText("")
+        b._id = td.id
+        b._active = false
+        b.Paint = function(s, w, h)
+            local on = s._active
+            local hov = s:IsHovered()
+            surface.SetDrawColor(on and Color(155, 156, 143, 245) or (hov and C.cardHov or C.card))
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(on and C.goldHi or (hov and C.gold or C.line))
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            draw.SimpleText(td.lbl, "ZDF_Ext_Small", w * 0.5, h * 0.5, on and Color(18, 18, 14) or (hov and C.pale or C.muted), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
+        b.DoClick = function()
+            playUI("ui_click")
+            setPage(td.id)
+        end
+        tabBtns[#tabBtns + 1] = b
     end
 
-    local btnBunker = makeBtn(botBar, "В БУНКЕР", "amber", function()
-        f._silentClose = true
-        sendAdmin("return_bunker"); f:Close()
-    end)
-    btnBunker:SetPos(10, 12); btnBunker:SetSize(112, 36)
-
-    local btnStash = makeBtn(botBar, "СХРОН", "dark", function()
-        f._silentClose = true
-        playUI("ui_forward"); f:Close(); if E.OpenInventory then E.OpenInventory("stash") end
-    end)
-    btnStash:SetPos(128, 12); btnStash:SetSize(96, 36)
-
-    local btnTrader = makeBtn(botBar, "ТОРГОВЕЦ", "gold", function()
-        f._silentClose = true
-        playUI("ui_forward"); f:Close(); if E.OpenInventory then E.OpenInventory("trader") end
-    end)
-    btnTrader:SetPos(230, 12); btnTrader:SetSize(112, 36)
-
-    local btnSell = makeBtn(botBar, "ПРОДАЖА", "dark", function()
-        f._silentClose = true
-        playUI("ui_forward"); f:Close(); if E.OpenInventory then E.OpenInventory("sell") end
-    end)
-    btnSell:SetPos(348, 12); btnSell:SetSize(102, 36)
-
-    local btnDeploy = makeBtn(botBar, isAdm and "НАЧАТЬ ВЫЛАЗКУ  →" or "ТОЛЬКО АДМИН", "green", function()
-        if not selectedMap then return end
-        f._silentClose = true
-        playUI("raid_start")
-        sendAdmin("start_raid", selectedMap)
-        f:Close()
-    end, "ZDF_Ext_Big")
-    btnDeploy:SetPos(rw - 246, 11); btnDeploy:SetSize(236, 38)
-    btnDeploy:SetEnabled(false)
-
-    -- ═══════════════════════════════════════════════════════════
-    -- 2. ВКЛАДКА «НАСТРОЙКИ» — В СТИЛЕ EFT
-    -- ═══════════════════════════════════════════════════════════
-    local aScroll = vgui.Create("DScrollPanel", pAdmin)
-    aScroll:SetPos(0, 0); aScroll:SetSize(pAdmin:GetWide(), pAdmin:GetTall())
-    styleScroll(aScroll)
-    local aW = pAdmin:GetWide() - 12
-    local aCanvas = vgui.Create("DPanel", aScroll)
-    aCanvas:SetSize(aW, 740)
-    aCanvas.Paint = function() end
-
-    local function sectionBox(x, y, w, h, title, col)
-        local p = vgui.Create("DPanel", aCanvas)
+    local function sectionBox(parent, x, y, w, h, title, col)
+        local p = vgui.Create("DPanel", parent)
         p:SetPos(x, y); p:SetSize(w, h)
         p.Paint = function(_, pw, ph)
             surface.SetDrawColor(C.panel)
@@ -787,13 +646,30 @@ function E.OpenRaidUI(startTab)
         return p
     end
 
+    -- ───────────────────────────────────────────────────────────
+    -- ВКЛАДКА 1: РЕЙД И БАЛАНС
+    -- ───────────────────────────────────────────────────────────
+    local aW = contentW - 14
     local halfW = math.floor((aW - 12) * 0.5)
 
-    local leftBox = sectionBox(0, 0, halfW, 388, "РЕЖИМ ПОТЕРЬ И ПРАВИЛА ВЫЛАЗКИ", C.gold)
+    -- Явное предупреждение о настройке режима под себя
+    local tipBox = vgui.Create("DPanel", cRaid)
+    tipBox:SetPos(0, 0); tipBox:SetSize(aW, 40)
+    tipBox.Paint = function(_, pw, ph)
+        surface.SetDrawColor(196, 102, 34, 48)
+        surface.DrawRect(0, 0, pw, ph)
+        surface.SetDrawColor(196, 102, 34, 220)
+        surface.DrawRect(0, 0, 3, ph)
+        surface.DrawOutlinedRect(0, 0, pw, ph, 1)
+        draw.SimpleText("ВАЖНО: настройте режим под себя перед рейдом! Все изменения применяются мгновенно и сохраняются автоматически.",
+            "ZDF_Ext_Small", 14, ph * 0.5, Color(248, 214, 174), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+
+    local leftBox = sectionBox(cRaid, 0, 48, halfW, 386, "РЕЖИМ ПОТЕРЬ И ПРАВИЛА", C.gold)
     local dmModes = {
-        { id = 0, name = "БЕЗ ПОТЕРЬ",  desc = "Весь лут и экипировка сохраняются", col = C.green },
-        { id = 1, name = "МЯГКИЙ",      desc = "При смерти теряется только рюкзак", col = C.amber },
-        { id = 2, name = "ХАРДКОР EFT", desc = "Теряется всё из рейда, схрон цел",  col = C.red   },
+        { id = 0, name = "БЕЗ ПОТЕРЬ",  desc = "Весь лут сохраняется",       col = C.green },
+        { id = 1, name = "МЯГКИЙ",      desc = "Теряется только рюкзак",     col = C.amber },
+        { id = 2, name = "ХАРДКОР EFT", desc = "Всё из рейда, схрон цел",    col = C.red   },
     }
     local dmCardW = math.floor((halfW - 28 - 12) / 3)
     for i, dm in ipairs(dmModes) do
@@ -821,12 +697,12 @@ function E.OpenRaidUI(startTab)
     end
 
     local toggles = {
-        { lbl = "Сохранять деньги при смерти (даже в хардкоре)", key = "keepMoney"     },
-        { lbl = "Сбрасывать лут-сумку на месте смерти",           key = "dropOnDeath"   },
-        { lbl = "Автоматически создавать точки эвакуации",        key = "autoExtracts"  },
-        { lbl = "Автовозврат в бункер после эвакуации",           key = "autoReturn"    },
-        { lbl = "Бессмертие и отдых на карте-бункере",            key = "sandboxBunker" },
-        { lbl = "Расход еды и воды во время вылазки",            key = "hungerEnabled" },
+        { lbl = "Сохранять деньги при смерти (в хардкоре)", key = "keepMoney"     },
+        { lbl = "Сбрасывать лут-сумку на месте смерти",     key = "dropOnDeath"   },
+        { lbl = "Автоматические точки эвакуации",           key = "autoExtracts"  },
+        { lbl = "Автовозврат в бункер после эвакуации",     key = "autoReturn"    },
+        { lbl = "Бессмертие и отдых на карте-бункере",      key = "sandboxBunker" },
+        { lbl = "Расход еды и воды во время вылазки",       key = "hungerEnabled" },
     }
     for i, tg in ipairs(toggles) do
         local row = vgui.Create("DButton", leftBox)
@@ -859,8 +735,8 @@ function E.OpenRaidUI(startTab)
         end
     end
 
-    local rightBox = sectionBox(halfW + 12, 0, aW - halfW - 12, 388, "ПАРАМЕТРЫ ВЫЛАЗКИ, ЛУТА И ВЕСА", C.amber)
     local rBoxW = aW - halfW - 12
+    local rightBox = sectionBox(cRaid, halfW + 12, 48, rBoxW, 386, "ТАЙМЕР, ЛУТ, ЗОМБИ И ВЕС", C.amber)
     local sliders = {
         { lbl = "Таймер вылазки (0 = ∞)",   key = "raidTimer",    mn = 0,   mx = 2400, dec = 0, unit = " с" },
         { lbl = "Время эвакуации",          key = "extractTime",  mn = 2,   mx = 20,   dec = 0, unit = " с" },
@@ -882,10 +758,10 @@ function E.OpenRaidUI(startTab)
             surface.DrawRect(0, 0, w, h)
             surface.SetDrawColor(C.line)
             surface.DrawOutlinedRect(0, 0, w, h, 1)
-            local frac = math.Clamp((s._val - sl.mn) / math.max(0.001, sl.mx - sl.mn), 0, 1)
-            draw.SimpleText(sl.lbl, "ZDF_Ext_Small", 10, 12, isAdm and C.pale or C.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            local valTxt = (sl.dec > 0 and string.format("%." .. sl.dec .. "f", s._val) or tostring(math.Round(s._val))) .. sl.unit
-            draw.SimpleText(valTxt, "ZDF_Ext_Small", w - 10, 12, isAdm and C.goldHi or C.dim, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            local frac = math.Clamp((s._val - sl.mn) / (sl.mx - sl.mn), 0, 1)
+            local vTxt = (sl.dec > 0 and string.format("%." .. sl.dec .. "f", s._val) or tostring(math.Round(s._val))) .. sl.unit
+            draw.SimpleText(sl.lbl, "ZDF_Ext_Small", 10, 12, isAdm and C.pale or C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(vTxt, "ZDF_Ext_Small", w - 10, 12, isAdm and C.goldHi or C.muted, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
             surface.SetDrawColor(Color(12, 14, 12))
             surface.DrawRect(trackX, trackY, trackW, trackH)
             surface.SetDrawColor(isAdm and C.gold or C.dim)
@@ -894,47 +770,46 @@ function E.OpenRaidUI(startTab)
             surface.SetDrawColor(isAdm and (s._drag and color_white or C.goldHi) or C.dim)
             surface.DrawRect(kx - 4, trackY - 3, 8, 12)
         end
-        local function updateFromCursor(s)
+        local function updateFromCursor(s, forceSend)
             if not isAdm then return end
             local cx = s:CursorPos()
             local frac = math.Clamp((cx - trackX) / trackW, 0, 1)
             local raw = sl.mn + (sl.mx - sl.mn) * frac
-            s._val = sl.dec > 0 and math.Round(raw, sl.dec) or math.Round(raw)
-            s._sendAt = RealTime() + 0.25
+            local nv = sl.dec > 0 and math.Round(raw, sl.dec) or math.Round(raw)
+            if nv ~= s._val or forceSend then
+                s._val = nv
+                local now = RealTime()
+                if forceSend or (now - (s._lastSend or 0)) >= 0.05 then
+                    s._lastSend = now
+                    sendAdmin("set_cvar", sl.key, nv)
+                end
+            end
         end
         row.OnMousePressed = function(s, mc)
             if mc == MOUSE_LEFT and isAdm then
                 s._drag = true
                 s:MouseCapture(true)
-                updateFromCursor(s)
+                updateFromCursor(s, true)
             end
         end
         row.OnCursorMoved = function(s)
-            if s._drag then updateFromCursor(s) end
+            if s._drag then updateFromCursor(s, false) end
         end
         row.OnMouseReleased = function(s)
             if s._drag then
                 s._drag = false
                 s:MouseCapture(false)
-                s._sendAt = nil
-                s._holdUntil = RealTime() + 0.65
-                sendAdmin("set_cvar", sl.key, s._val)
+                updateFromCursor(s, true)
             end
         end
         row.Think = function(s)
-            if s._sendAt and RealTime() >= s._sendAt then
-                s._sendAt = nil
-                s._holdUntil = RealTime() + 0.65
-                sendAdmin("set_cvar", sl.key, s._val)
-            end
-            if not s._drag and (not s._holdUntil or RealTime() >= s._holdUntil) then
+            if not s._drag and (RealTime() - (s._lastSend or 0)) > 0.15 then
                 s._val = E.CV[sl.key]:GetFloat()
             end
         end
     end
 
-    local mapBox = sectionBox(0, 400, aW, 182, "КАРТА-БУНКЕР И ОБЪЕКТЫ НА ТЕКУЩЕЙ КАРТЕ", C.blue)
-
+    local mapBox = sectionBox(cRaid, 0, 446, aW, 182, "КАРТА-БУНКЕР, ТОЧКИ И ВАЙП", C.blue)
     local bInputWrap = vgui.Create("DPanel", mapBox)
     bInputWrap:SetPos(14, 36); bInputWrap:SetSize(aW - 220, 32)
     bInputWrap.Paint = function(_, w, h)
@@ -972,56 +847,49 @@ function E.OpenRaidUI(startTab)
         end)
     end)
     wipeBtn:SetPos(14, 128); wipeBtn:SetSize(aW - 28, 36); wipeBtn:SetEnabled(isAdm)
+    cRaid:SetTall(640)
 
-    if E.TM and E.TM.HasHealth and E.TM.HasHealth() then
-        local thBox = sectionBox(0, 594, aW, 144, "СИСТЕМА ЗДОРОВЬЯ TARKOV HEALTH (ЕДИНЫЙ КОНТРОЛЬ)", Color(204, 96, 86))
-        local thToggles = {
-            { lbl = "Реальные 440 HP",        cv = "tarkov_health_real_hp"       },
-            { lbl = "Кровотечения",           cv = "tarkov_health_bleeding"      },
-            { lbl = "Переломы",               cv = "tarkov_health_fractures"     },
-            { lbl = "Голод и жажда (TH)",     cv = "tarkov_health_survival"      },
-            { lbl = "Урон от падения",        cv = "tarkov_health_fall_damage"   },
-            { lbl = "Урон от бега на ногах",  cv = "tarkov_health_sprint_damage" },
-        }
-        local colsT = 3
-        local tw = math.floor((aW - 28 - 8 * (colsT - 1)) / colsT)
-        for i, tg in ipairs(thToggles) do
-            local colT = (i - 1) % colsT
-            local rowT = math.floor((i - 1) / colsT)
-            local b = vgui.Create("DButton", thBox)
-            b:SetPos(14 + colT * (tw + 8), 32 + rowT * 36); b:SetSize(tw, 30); b:SetText("")
-            b:SetEnabled(isAdm)
-            b.Paint = function(s, w, h)
-                local cv = GetConVar(tg.cv)
-                local on = cv and cv:GetBool() or false
-                surface.SetDrawColor(s:IsHovered() and isAdm and C.cardHov or C.card)
-                surface.DrawRect(0, 0, w, h)
-                surface.SetDrawColor(on and Color(204, 96, 86, 220) or C.line)
-                surface.DrawOutlinedRect(0, 0, w, h, 1)
-                draw.SimpleText(fitText(tg.lbl .. ": " .. (on and "ВКЛ" or "ВЫКЛ"), "ZDF_Ext_Tiny", w - 10), "ZDF_Ext_Tiny", w * 0.5, h * 0.5, on and Color(252, 220, 214) or C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            end
-            b.DoClick = function()
-                if not isAdm then return end
-                local cv = GetConVar(tg.cv)
-                playUI("ui_click")
-                sendAdmin("set_th_cvar", tg.cv, (cv and cv:GetBool()) and "0" or "1")
-            end
+    -- ───────────────────────────────────────────────────────────
+    -- ВКЛАДКА 2: МЕНЮ И ЗВУК (ЛИЧНЫЕ НАСТРОЙКИ КЛИЕНТА)
+    -- ───────────────────────────────────────────────────────────
+    local fxBox = sectionBox(cMenu, 0, 0, aW, 132, "ВИЗУАЛ ГЛАВНОГО МЕНЮ (ЛОКАЛЬНО)", C.blue)
+    local fxDefs = {
+        { lbl = "DOF-размытие живой карты и переходы", cv = "zdf_menu_blur" },
+        { lbl = "Дым и летающие частицы пыли",         cv = "zdf_menu_fx"   },
+    }
+    for i, fd in ipairs(fxDefs) do
+        local row = vgui.Create("DButton", fxBox)
+        row:SetPos(14, 34 + (i - 1) * 44)
+        row:SetSize(aW - 28, 38)
+        row:SetText("")
+        row.Paint = function(s, w, h)
+            local cv = GetConVar(fd.cv)
+            local on = cv and cv:GetBool() or false
+            local hov = s:IsHovered()
+            surface.SetDrawColor(hov and C.cardHov or C.card)
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(on and Color(136, 182, 214, 210) or C.line)
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            draw.SimpleText(fd.lbl, "ZDF_Ext_Small", 12, h * 0.5, on and C.pale or C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            local sw, sh = 42, 20
+            local sx, sy = w - sw - 12, (h - sh) * 0.5
+            surface.SetDrawColor(on and Color(48, 76, 98) or Color(24, 26, 22))
+            surface.DrawRect(sx, sy, sw, sh)
+            surface.SetDrawColor(on and C.blue or C.line)
+            surface.DrawOutlinedRect(sx, sy, sw, sh, 1)
+            surface.SetDrawColor(on and Color(196, 226, 248) or C.muted)
+            surface.DrawRect(on and (sx + sw - 17) or (sx + 3), sy + 3, 14, 14)
         end
-        local healBtn = makeBtn(thBox, "ВЫЛЕЧИТЬ ВСЕХ ИГРОКОВ (440 HP, ЕДА/ВОДА 100%)", "green", function()
-            sendAdmin("th_heal_all", "")
-        end)
-        healBtn:SetPos(14, 104); healBtn:SetSize(aW - 28, 30); healBtn:SetEnabled(isAdm)
-        aCanvas:SetTall(752)
-    else
-        aCanvas:SetTall(596)
+        row.DoClick = function()
+            playUI("ui_click")
+            local cv = GetConVar(fd.cv)
+            RunConsoleCommand(fd.cv, (cv and cv:GetBool()) and "0" or "1")
+        end
     end
 
-    -- Клиентский блок: Музыка главного меню (доступно каждому игроку)
-    local musY = (E.TM and E.TM.HasHealth and E.TM.HasHealth()) and 750 or 594
-    local musBox = sectionBox(0, musY, aW, 112, "МУЗЫКА В ГЛАВНОМ МЕНЮ (GENEBURN OST — ЛИЧНЫЕ НАСТРОЙКИ)", C.gold)
-
+    local musBox = sectionBox(cMenu, 0, 146, aW, 142, "МУЗЫКА В ГЛАВНОМ МЕНЮ (GENEBURN OST)", C.gold)
     local mToggle = vgui.Create("DButton", musBox)
-    mToggle:SetPos(14, 34); mToggle:SetSize(188, 34); mToggle:SetText("")
+    mToggle:SetPos(14, 38); mToggle:SetSize(188, 36); mToggle:SetText("")
     mToggle.Paint = function(s, w, h)
         local cv = GetConVar("zdf_menu_music")
         local on = cv and cv:GetBool() or false
@@ -1036,10 +904,11 @@ function E.OpenRaidUI(startTab)
         if E.MusicToggleMute then E.MusicToggleMute() end
     end
 
+    local mVolW = aW - 224 - 230
     local mVolRow = vgui.Create("DPanel", musBox)
-    mVolRow:SetPos(212, 34); mVolRow:SetSize(aW - 434, 34)
+    mVolRow:SetPos(212, 38); mVolRow:SetSize(math.max(120, mVolW), 36)
     mVolRow._drag = false
-    local mvX, mvY, mvW, mvH = 12, 22, math.max(80, aW - 458), 6
+    local mvX, mvY, mvW, mvH = 12, 24, math.max(96, mVolW - 24), 6
     mVolRow.Paint = function(s, w, h)
         local cv = GetConVar("zdf_menu_music_vol")
         local val = cv and math.Clamp(cv:GetFloat(), 0, 1) or 0.35
@@ -1047,291 +916,135 @@ function E.OpenRaidUI(startTab)
         surface.DrawRect(0, 0, w, h)
         surface.SetDrawColor(C.line)
         surface.DrawOutlinedRect(0, 0, w, h, 1)
-        draw.SimpleText("ГРОМКОСТЬ", "ZDF_Ext_Tiny", 12, 10, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText(math.Round(val * 100) .. "%", "ZDF_Ext_Tiny", w - 12, 10, C.goldHi, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("ГРОМКОСТЬ", "ZDF_Ext_Tiny", 12, 11, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(math.Round(val * 100) .. "%", "ZDF_Ext_Tiny", w - 12, 11, C.goldHi, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
         surface.SetDrawColor(Color(12, 14, 12))
         surface.DrawRect(mvX, mvY, mvW, mvH)
         surface.SetDrawColor(C.gold)
         surface.DrawRect(mvX, mvY, math.max(4, math.floor(mvW * val)), mvH)
-        local kx = mvX + math.floor(mvW * val)
         surface.SetDrawColor(s._drag and color_white or C.goldHi)
-        surface.DrawRect(kx - 4, mvY - 3, 8, 12)
+        surface.DrawRect(mvX + math.floor(mvW * val) - 4, mvY - 3, 8, 12)
     end
     local function setMusicVolFromCursor(s)
         local cx = s:CursorPos()
-        local frac = math.Clamp((cx - mvX) / mvW, 0, 1)
-        RunConsoleCommand("zdf_menu_music_vol", string.format("%.2f", frac))
+        RunConsoleCommand("zdf_menu_music_vol", string.format("%.2f", math.Clamp((cx - mvX) / mvW, 0, 1)))
     end
     mVolRow.OnMousePressed = function(s, mc)
-        if mc == MOUSE_LEFT then
-            s._drag = true
-            s:MouseCapture(true)
-            setMusicVolFromCursor(s)
-        end
+        if mc == MOUSE_LEFT then s._drag = true; s:MouseCapture(true); setMusicVolFromCursor(s) end
     end
-    mVolRow.OnCursorMoved = function(s)
-        if s._drag then setMusicVolFromCursor(s) end
-    end
+    mVolRow.OnCursorMoved = function(s) if s._drag then setMusicVolFromCursor(s) end end
     mVolRow.OnMouseReleased = function(s)
-        if s._drag then
-            s._drag = false
-            s:MouseCapture(false)
-        end
+        if s._drag then s._drag = false; s:MouseCapture(false) end
     end
 
-    local bPrev = makeBtn(musBox, "◄ ПРЕД.", "dark", function() if E.MusicPrev then E.MusicPrev() end end)
-    bPrev:SetPos(aW - 212, 34); bPrev:SetSize(64, 34)
-    local bPause = makeBtn(musBox, "❚❚ / ►", "dark", function() if E.MusicTogglePause then E.MusicTogglePause() end end)
-    bPause:SetPos(aW - 144, 34); bPause:SetSize(64, 34)
-    local bNext = makeBtn(musBox, "СЛЕД. ►", "dark", function() if E.MusicNext then E.MusicNext() end end)
-    bNext:SetPos(aW - 76, 34); bNext:SetSize(62, 34)
+    local bPrev  = makeBtn(musBox, "◄", "dark", function() if E.MusicPrev then E.MusicPrev() end end)
+    bPrev:SetPos(aW - 220, 38); bPrev:SetSize(46, 36)
+    local bPause = makeBtn(musBox, "❚❚/►", "dark", function() if E.MusicTogglePause then E.MusicTogglePause() end end)
+    bPause:SetPos(aW - 168, 38); bPause:SetSize(56, 36)
+    local bNext  = makeBtn(musBox, "►|", "dark", function() if E.MusicNext then E.MusicNext() end end)
+    bNext:SetPos(aW - 106, 38); bNext:SetSize(46, 36)
+    local bScan  = makeBtn(musBox, "⟳", "gold", function() RunConsoleCommand("zdf_music_rescan") end)
+    bScan:SetPos(aW - 54, 38); bScan:SetSize(40, 36)
+    bScan:SetTooltip("Пересканировать sound/zdf_eft/music/")
 
     local mInfo = vgui.Create("DPanel", musBox)
-    mInfo:SetPos(14, 74); mInfo:SetSize(aW - 28, 28)
+    mInfo:SetPos(14, 86); mInfo:SetSize(aW - 28, 42)
     mInfo.Paint = function(_, w, h)
         local info = E.MusicGetInfo and E.MusicGetInfo() or nil
         if not info or info.found == 0 then
-            draw.SimpleText("Файлы не найдены: скопируйте track1..track11 (.mp3/.ogg/.wav) в sound/zdf_eft/music/", "ZDF_Ext_Tiny", 4, h * 0.5, C.amber, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText("Треки не найдены: положите track1..track11 (.mp3/.ogg/.wav) в sound/zdf_eft/music/ и нажмите ⟳", "ZDF_Ext_Small", 4, h * 0.5, C.amber, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
             return
         end
         local tr = info.title and (info.artist .. " — " .. info.title) or "Ожидание запуска в меню..."
-        draw.SimpleText("СЕЙЧАС: " .. tr, "ZDF_Ext_Small", 4, h * 0.5, info.enabled and C.pale or C.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText(string.format("ТРЕКОВ: %d / %d", info.found, info.total), "ZDF_Ext_Tiny", w - 4, h * 0.5, C.gold, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("СЕЙЧАС: " .. tr, "ZDF_Ext_Text", 4, h * 0.5, info.enabled and C.pale or C.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(string.format("ТРЕКОВ: %d / %d", info.found, info.total), "ZDF_Ext_Small", w - 4, h * 0.5, C.gold, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
     end
-    aCanvas:SetTall(musY + 124)
 
-    -- ═══════════════════════════════════════════════════════════
-    -- ОБНОВЛЕНИЕ СЕТКИ КАРТ, ПОИСКА И ФИЛЬТРОВ
-    -- ═══════════════════════════════════════════════════════════
-    function f:Refresh()
-        local curMap = string.lower(game.GetMap() or "")
-        local bunkerMap = string.lower(cachedBunkerMap or E.GetBunkerMap() or "")
+    local cmdBox = sectionBox(cMenu, 0, 302, aW, 92, "БЫСТРЫЕ КОМАНДЫ В КОНСОЛИ", C.muted)
+    local cmdInfo = vgui.Create("DPanel", cmdBox)
+    cmdInfo:SetPos(14, 32); cmdInfo:SetSize(aW - 28, 52)
+    cmdInfo.Paint = function(_, w, h)
+        draw.SimpleText("gtarkov_set — открыть это окно настроек (клавиша F4 отключена)", "ZDF_Ext_Small", 4, 12, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("zdf_hub_status — состояние меню и OST   •   zdf_music_rescan — обновить плейлист   •   zdf_menu_hub 0/1 — вкл/выкл стартовое меню", "ZDF_Ext_Tiny", 4, 34, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+    cMenu:SetTall(408)
 
-        local catCounts = { all = #cachedMaps, gm = 0, rp = 0, cs = 0, de = 0, ttt = 0, zm = 0, other = 0 }
-        for _, m in ipairs(cachedMaps) do
-            local meta = getMapMeta(m)
-            catCounts[meta.id] = (catCounts[meta.id] or 0) + 1
-        end
-
-        filterHolder:Clear()
-        local filterDefs = {
-            { id = "all",   label = "ВСЕ" },
-            { id = "gm",    label = "GM"  },
-            { id = "rp",    label = "RP"  },
-            { id = "cs",    label = "CS"  },
-            { id = "de",    label = "DE"  },
-            { id = "ttt",   label = "TTT" },
-            { id = "zm",    label = "ZM"  },
-            { id = "other", label = "ПРОЧ." },
+    -- ───────────────────────────────────────────────────────────
+    -- ВКЛАДКА 3: МЕДИЦИНА (TARKOV HEALTH)
+    -- ───────────────────────────────────────────────────────────
+    if E.TM and E.TM.HasHealth and E.TM.HasHealth() then
+        local thBox = sectionBox(cMed, 0, 0, aW, 184, "СИСТЕМА ЗДОРОВЬЯ TARKOV HEALTH", Color(204, 96, 86))
+        local thToggles = {
+            { lbl = "Реальные 440 HP",        cv = "tarkov_health_real_hp"       },
+            { lbl = "Кровотечения",           cv = "tarkov_health_bleeding"      },
+            { lbl = "Переломы",               cv = "tarkov_health_fractures"     },
+            { lbl = "Голод и жажда (TH)",     cv = "tarkov_health_survival"      },
+            { lbl = "Урон от падения",        cv = "tarkov_health_fall_damage"   },
+            { lbl = "Урон от бега на ногах",  cv = "tarkov_health_sprint_damage" },
         }
-        local fx = 0
-        for _, fd in ipairs(filterDefs) do
-            local cnt = catCounts[fd.id] or 0
-            if fd.id == "all" or cnt > 0 then
-                local txt = string.format("%s (%d)", fd.label, cnt)
-                surface.SetFont("ZDF_Ext_Tiny")
-                local bwF = math.max(54, surface.GetTextSize(txt) + 16)
-                if fx + bwF > filterHolder:GetWide() then break end
-                local fb = vgui.Create("DButton", filterHolder)
-                fb:SetPos(fx, 0); fb:SetSize(bwF, 28); fb:SetText("")
-                fb.Paint = function(s, w, h)
-                    local act = (activeFilter == fd.id)
-                    surface.SetDrawColor(act and C.goldDk or (s:IsHovered() and C.cardHov or C.card))
-                    surface.DrawRect(0, 0, w, h)
-                    surface.SetDrawColor(act and C.gold or C.line)
-                    surface.DrawOutlinedRect(0, 0, w, h, 1)
-                    draw.SimpleText(txt, "ZDF_Ext_Tiny", w * 0.5, h * 0.5, act and C.goldHi or C.pale, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                end
-                fb.DoClick = function()
-                    playUI("ui_tab")
-                    activeFilter = fd.id
-                    f:Refresh()
-                end
-                fx = fx + bwF + 4
-            end
-        end
-
-        local filtered = {}
-        for _, m in ipairs(cachedMaps) do
-            local ml = string.lower(m)
-            local meta = getMapMeta(m)
-            local okCat = (activeFilter == "all" or meta.id == activeFilter)
-            local okQ = (searchQuery == "" or string.find(ml, searchQuery, 1, true) ~= nil)
-            if okCat and okQ then filtered[#filtered + 1] = m end
-        end
-
-        countLbl._shown = #filtered
-        countLbl._total = #cachedMaps
-
-        local selValid = false
-        for _, m in ipairs(filtered) do
-            if m == selectedMap then selValid = true; break end
-        end
-        if not selValid then selectedMap = filtered[1] end
-        btnDeploy:SetEnabled(isAdm and selectedMap ~= nil)
-
-        mapCanvas:Clear()
-        local cwTotal = mapScroll:GetWide() - 12
-        local cols = (cwTotal >= 900) and 4 or ((cwTotal >= 640) and 3 or 2)
-        local gap = 10
-        local cardW = math.floor((cwTotal - gap * (cols - 1)) / cols)
-        local cardH = 162
-        local thumbH = 110
-
-        if #filtered == 0 then
-            local empty = vgui.Create("DPanel", mapCanvas)
-            empty:SetPos(0, 0); empty:SetSize(cwTotal, 180)
-            empty.Paint = function(_, w, h)
-                surface.SetDrawColor(C.panel)
+        local colsT = 3
+        local tw = math.floor((aW - 28 - 8 * (colsT - 1)) / colsT)
+        for i, tg in ipairs(thToggles) do
+            local colT = (i - 1) % colsT
+            local rowT = math.floor((i - 1) / colsT)
+            local b = vgui.Create("DButton", thBox)
+            b:SetPos(14 + colT * (tw + 8), 36 + rowT * 46); b:SetSize(tw, 38); b:SetText("")
+            b:SetEnabled(isAdm)
+            b.Paint = function(s, w, h)
+                local cv = GetConVar(tg.cv)
+                local on = cv and cv:GetBool() or false
+                surface.SetDrawColor(s:IsHovered() and isAdm and C.cardHov or C.card)
                 surface.DrawRect(0, 0, w, h)
-                surface.SetDrawColor(C.line)
+                surface.SetDrawColor(on and Color(204, 96, 86, 220) or C.line)
                 surface.DrawOutlinedRect(0, 0, w, h, 1)
-                local msg = (#cachedMaps == 0) and "Другие карты не найдены (установите карты или задайте zdf_raid_maps)" or ("По запросу «" .. searchQuery .. "» ничего не найдено")
-                draw.SimpleText(msg, "ZDF_Ext_Text", w * 0.5, h * 0.5 - 10, C.amber, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                if #cachedMaps > 0 then
-                    draw.SimpleText("Попробуйте очистить поиск или выбрать вкладку «ВСЕ»", "ZDF_Ext_Small", w * 0.5, h * 0.5 + 16, C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                end
+                draw.SimpleText(fitText(tg.lbl .. ": " .. (on and "ВКЛ" or "ВЫКЛ"), "ZDF_Ext_Small", w - 14), "ZDF_Ext_Small", w * 0.5, h * 0.5, on and Color(252, 220, 214) or C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             end
-            mapCanvas:SetTall(190)
-            return
-        end
-
-        for i, m in ipairs(filtered) do
-            local idx = i - 1
-            local col = idx % cols
-            local row = math.floor(idx / cols)
-            local x = col * (cardW + gap)
-            local y = row * (cardH + gap)
-            local meta = getMapMeta(m)
-            local ml = string.lower(m)
-            local isCur = (ml == curMap)
-            local isBunk = (ml == bunkerMap)
-            local thumb = getMapThumb(m)
-
-            local card = vgui.Create("DButton", mapCanvas)
-            card:SetPos(x, y); card:SetSize(cardW, cardH); card:SetText("")
-            card:SetTooltip(m .. (isBunk and "\n[Карта-бункер]" or "") .. (isCur and "\n[Текущая карта]" or "") .. (isAdm and "\n[ЛКМ: выбрать • 2×ЛКМ: начать вылазку]" or "\n[Запуск вылазки доступен только админу]"))
-            card._wasHov = false
-            card.Paint = function(s, w, h)
-                local sel = (selectedMap == m)
-                local hov = s:IsHovered()
-                if hov and not s._wasHov then
-                    s._wasHov = true
-                    playUI("ui_hover")
-                elseif not hov then
-                    s._wasHov = false
-                end
-                surface.SetDrawColor(sel and C.cardSel or (hov and C.cardHov or C.card))
-                surface.DrawRect(0, 0, w, h)
-
-                if thumb then
-                    local vpX, vpY = mapScroll:LocalToScreen(0, 0)
-                    local vpW, vpH = mapScroll:GetWide(), mapScroll:GetTall()
-                    local sx, sy = s:LocalToScreen(1, 1)
-                    local x1, y1 = math.max(sx, vpX), math.max(sy, vpY)
-                    local x2, y2 = math.min(sx + w - 2, vpX + vpW), math.min(sy + thumbH, vpY + vpH)
-                    if x2 > x1 and y2 > y1 then
-                        render.SetScissorRect(x1, y1, x2, y2, true)
-                        surface.SetDrawColor(255, 255, 255, sel and 255 or (hov and 240 or 212))
-                        surface.SetMaterial(thumb)
-                        local tw = thumb.Width and thumb:Width() or 512
-                        local th = thumb.Height and thumb:Height() or 512
-                        if tw <= 0 then tw = 512 end
-                        if th <= 0 then th = 512 end
-                        local sc = math.max((w - 2) / tw, thumbH / th)
-                        local dw, dh = tw * sc, th * sc
-                        surface.DrawTexturedRect((w - dw) * 0.5, 1 + (thumbH - dh) * 0.5, dw, dh)
-                        render.SetScissorRect(0, 0, 0, 0, false)
-                    end
-                    surface.SetDrawColor(12, 14, 12, 130)
-                    surface.DrawRect(1, thumbH - 22, w - 2, 23)
-                else
-                    surface.SetDrawColor(16, 18, 15, 255)
-                    surface.DrawRect(1, 1, w - 2, thumbH)
-                    surface.SetDrawColor(meta.col.r, meta.col.g, meta.col.b, 22)
-                    for gx = 20, w - 10, 24 do surface.DrawLine(gx, 1, gx, thumbH) end
-                    for gy = 20, thumbH - 4, 24 do surface.DrawLine(1, gy, w - 1, gy) end
-                    local rcx, rcy = w * 0.5, thumbH * 0.5
-                    surface.SetDrawColor(meta.col.r, meta.col.g, meta.col.b, 65)
-                    surface.DrawOutlinedRect(rcx - 24, rcy - 24, 48, 48, 1)
-                    surface.DrawLine(rcx - 36, rcy, rcx + 36, rcy)
-                    surface.DrawLine(rcx, rcy - 36, rcx, rcy + 36)
-                    draw.SimpleText(meta.label, "ZDF_Ext_Title", rcx, rcy, Color(meta.col.r, meta.col.g, meta.col.b, 175), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                end
-
-                surface.SetDrawColor(12, 14, 12, 225)
-                surface.DrawRect(7, 7, 36, 17)
-                surface.SetDrawColor(meta.col.r, meta.col.g, meta.col.b, 210)
-                surface.DrawOutlinedRect(7, 7, 36, 17, 1)
-                draw.SimpleText(meta.label, "ZDF_Ext_Tiny", 25, 15, meta.col, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-
-                if isBunk or isCur then
-                    local bTxt = isBunk and "БУНКЕР" or "ТЕКУЩАЯ"
-                    local bCol = isBunk and C.goldHi or C.green
-                    surface.SetFont("ZDF_Ext_Tiny")
-                    local bwB = surface.GetTextSize(bTxt) + 12
-                    surface.SetDrawColor(12, 14, 12, 230)
-                    surface.DrawRect(w - bwB - 7, 7, bwB, 17)
-                    surface.SetDrawColor(bCol)
-                    surface.DrawOutlinedRect(w - bwB - 7, 7, bwB, 17, 1)
-                    draw.SimpleText(bTxt, "ZDF_Ext_Tiny", w - 7 - bwB * 0.5, 15, bCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                end
-
-                surface.SetDrawColor(sel and C.gold or C.line)
-                surface.DrawRect(1, thumbH + 1, w - 2, 1)
-                draw.SimpleText(fitText(m, "ZDF_Ext_Small", w - 16), "ZDF_Ext_Small", 10, thumbH + 18, sel and C.goldHi or C.pale, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                if sel then
-                    draw.SimpleText("● ВЫБРАНО", "ZDF_Ext_Tiny", 10, thumbH + 37, C.gold, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                else
-                    draw.SimpleText(isAdm and "ЛКМ — выбрать  •  2×ЛКМ — старт" or "Только просмотр", "ZDF_Ext_Tiny", 10, thumbH + 37, C.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                end
-
-                surface.SetDrawColor(sel and C.gold or (hov and Color(148, 138, 102) or C.line))
-                surface.DrawOutlinedRect(0, 0, w, h, sel and 2 or 1)
-                if sel or hov then drawBrackets(0, 0, w, h, 9, sel and C.goldHi or C.gold) end
-            end
-            card.DoClick = function()
-                playUI("ui_click")
-                selectedMap = m
-                btnDeploy:SetEnabled(isAdm)
-            end
-            card.DoDoubleClick = function()
+            b.DoClick = function()
                 if not isAdm then return end
-                f._silentClose = true
-                playUI("raid_start")
-                selectedMap = m
-                sendAdmin("start_raid", m)
-                f:Close()
+                local cv = GetConVar(tg.cv)
+                playUI("ui_click")
+                sendAdmin("set_th_cvar", tg.cv, (cv and cv:GetBool()) and "0" or "1")
             end
         end
-
-        local rows = math.ceil(#filtered / cols)
-        mapCanvas:SetTall(math.max(120, rows * (cardH + gap)))
+        local healBtn = makeBtn(thBox, "ВЫЛЕЧИТЬ ВСЕХ ИГРОКОВ (440 HP, ЕДА/ВОДА 100%)", "green", function()
+            sendAdmin("th_heal_all", "")
+        end)
+        healBtn:SetPos(14, 134); healBtn:SetSize(aW - 28, 36); healBtn:SetEnabled(isAdm)
+        cMed:SetTall(200)
+    else
+        local infoBox = sectionBox(cMed, 0, 0, aW, 110, "TARKOV HEALTH SYSTEM НЕ ОБНАРУЖЕН", C.muted)
+        local lbl = vgui.Create("DPanel", infoBox)
+        lbl:SetPos(14, 34); lbl:SetSize(aW - 28, 62)
+        lbl.Paint = function(_, w, h)
+            draw.SimpleText("Аддон Tarkov Health System (3821461534) не установлен.", "ZDF_Ext_Text", 4, 16, C.pale, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText("Работает встроенный фолбэк здоровья GTarkov (вкладка «ЗДОРОВЬЕ» в инвентаре).", "ZDF_Ext_Small", 4, 42, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        end
+        cMed:SetTall(124)
     end
 
-    f:Refresh()
+    if startTab == "menu" then setPage("menu")
+    elseif startTab == "med" then setPage("med")
+    else setPage("raid") end
 end
 
+-- Алиас совместимости (открывает настройки без F4)
+function E.OpenRaidUI(startTab)
+    E.OpenSettingsUI(startTab == "admin" and "raid" or startTab)
+end
+
+concommand.Add("gtarkov_set", function(_, _, args)
+    E.OpenSettingsUI(args and args[1] or "raid")
+end)
+
 hook.Add("PopulateToolMenu", "ZDF_Ext_ToolMenu", function()
-    spawnmenu.AddToolMenuOption("Utilities", "GTarkov", "ZDF_Ext_Settings", "Настройки вылазок", "", "", function(panel)
-        panel:Help("Режим потерь при смерти: 0 = без потерь, 1 = мягкий (рюкзак), 2 = хардкор (всё из рейда, схрон цел).")
-        panel:NumSlider("Режим потерь (0/1/2)", "zdf_raid_death_mode", 0, 2, 0)
-        panel:CheckBox("Не сбрасывать деньги в хардкоре", "zdf_raid_keep_money")
-        panel:CheckBox("Сбрасывать лут-сумку при смерти", "zdf_raid_drop_bag")
-        panel:NumSlider("Таймер вылазки (сек)", "zdf_raid_timer", 0, 2400, 0)
-        panel:NumSlider("Время эвакуации (сек)", "zdf_raid_extract_time", 2, 20, 0)
-        panel:NumSlider("Множитель лута", "zdf_raid_loot_mult", 0.3, 3.0, 1)
-        panel:NumSlider("Плотность зомби", "zdf_raid_enemy_density", 0, 3.0, 1)
-        panel:NumSlider("HP зомби (множитель)", "zdf_raid_enemy_hp", 0.5, 4.0, 1)
-        panel:NumSlider("Порог перегруза (кг)", "zdf_weight_soft", 10, 80, 0)
-        panel:NumSlider("Макс. вес (кг)", "zdf_weight_max", 20, 120, 0)
+    spawnmenu.AddToolMenuOption("Utilities", "GTarkov", "ZDF_Ext_Settings", "Настройки GTarkov", "", "", function(panel)
+        panel:Help("Консольная команда открытия полного окна настроек: gtarkov_set (F4 отключён).")
+        panel:Button("Открыть настройки (gtarkov_set)", "gtarkov_set")
+        panel:Button("Открыть инвентарь / схрон", "zdf_inventory")
         panel:CheckBox("DOF-размытие живой карты в меню", "zdf_menu_blur")
         panel:CheckBox("Дым и летающая пыль в меню", "zdf_menu_fx")
         panel:CheckBox("Музыка главного меню (Geneburn OST)", "zdf_menu_music")
         panel:NumSlider("Громкость музыки меню", "zdf_menu_music_vol", 0, 1, 2)
-        panel:TextEntry("Карта-бункер", "zdf_bunker_map")
-        panel:Button("Открыть терминал вылазок", "zdf_raid_menu")
-        panel:Button("Открыть инвентарь / схрон", "zdf_inventory")
         panel:Button("Поставить точку эвакуации здесь", "zdf_extract_place")
         panel:Button("Поставить терминал бункера здесь", "zdf_bunker_terminal_place")
         panel:Button("Тест экрана: Выжил", "zdf_test_raid_end survived")
@@ -1339,23 +1052,10 @@ hook.Add("PopulateToolMenu", "ZDF_Ext_ToolMenu", function()
     end)
 end)
 
-net.Receive("ZDF_Ext_OpenRaidUI", E.OpenRaidUI)
-
-local raidKeyDownM = false
-hook.Remove("PlayerButtonDown", "ZDF_Ext_RaidKey")
-hook.Add("Think", "ZDF_Ext_RaidKeyThink", function()
-    local down = input.IsKeyDown(KEY_M)
-    if down and not raidKeyDownM then
-        raidKeyDownM = true
-        local ply = LocalPlayer()
-        if IsValid(ply)
-           and not gui.IsGameUIVisible()
-           and not vgui.CursorVisible()
-           and not ply:IsTyping()
-           and not IsValid(vgui.GetKeyboardFocus()) then
-            E.OpenRaidUI()
-        end
-    elseif not down and raidKeyDownM then
-        raidKeyDownM = false
-    end
+net.Receive("ZDF_Ext_OpenRaidUI", function()
+    E.OpenSettingsUI("raid")
 end)
+
+-- Убрали клавишу M и F4 — настройки теперь вызываются исключительно через gtarkov_set
+hook.Remove("PlayerButtonDown", "ZDF_Ext_RaidKey")
+hook.Remove("Think", "ZDF_Ext_RaidKeyThink")
