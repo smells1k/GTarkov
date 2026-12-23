@@ -1,0 +1,8 @@
+"gtarkov"
+{
+	"base"		"sandbox"
+	"title"		"GTarkov"
+	"maps"		"^gm_|^rp_|^zs_|^zm_|^de_|^cs_|^dm_|^ze_|^z_"
+	"category"	"pve"
+	"menusystem"	"1"
+}

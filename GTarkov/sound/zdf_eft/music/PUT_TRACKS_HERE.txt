@@ -1,0 +1,18 @@
+Положите сюда файлы track1..track11 (.mp3, .ogg или .wav) из eft_ost_out/
+(или загрузите eft_ost_pack.zip в чат — я вошью их прямо в GTarkov.zip).
+
+Официальный плейлист Geneburn (автоматически подхватывается в главном меню):
+  track1  = Desolated
+  track2  = Prepare for Escape
+  track3  = Frontier
+  track4  = Hostile Illusion
+  track5  = Dark Horizon
+  track6  = Betrayal
+  track7  = The Blood We Spill
+  track8  = Denial
+  track9  = Echoes
+  track10 = Rules of Engagement
+  track11 = Eclipse
+
+Также поддерживаются переименованные имена: desolated.mp3, prepare_for_escape.mp3, и т.д.
+После добавления файлов без перезапуска GMod можно выполнить в консоли: zdf_music_rescan
