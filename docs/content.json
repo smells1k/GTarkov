@@ -101,5 +101,6 @@
   "stage_2_title": "Полноценный мультиплеер",
   "stage_2_desc": "Отряды, серверная синхронизация контейнеров и лута, режимы PvE/PvP, барахолка игроков, анти-дюп проверки и дельта-оптимизация трафика для стабильных рейдов на сервере.",
   "footer_build": "<strong style=\"color:var(--sand)\">GTarkov</strong> • <code>BUILD 2026-12-23-GTARKOV-HUB-V3</code> • Проект в разработке",
-  "footer_credits": "Ассеты <em>Escape from Tarkov</em> принадлежат Battlestate Games; права на аддоны — их авторам."
+  "footer_credits": "Ассеты <em>Escape from Tarkov</em> принадлежат Battlestate Games; права на аддоны — их авторам.",
+  "__sections": []
 }

@@ -709,25 +709,100 @@
   /* Visual Editor (#admin / Ctrl+Shift+E) — invisible to regular visitors */
   body.gt-editing { padding-top: 56px; }
   body.gt-editing header.nav { top: 56px; }
-  body.gt-editing [data-edit] {
+  body.gt-editing [data-edit],
+  body.gt-editing [data-sec-field] {
     outline: 1px dashed rgba(232, 142, 66, 0.55);
     outline-offset: 3px;
     border-radius: 2px;
     cursor: text !important;
     transition: outline-color 0.12s ease, background-color 0.12s ease;
   }
-  body.gt-editing [data-edit]:hover {
+  body.gt-editing [data-edit]:hover,
+  body.gt-editing [data-sec-field]:hover {
     outline: 1px solid rgba(232, 208, 154, 0.9);
     background-color: rgba(196, 102, 34, 0.10);
   }
-  body.gt-editing [data-edit]:focus {
+  body.gt-editing [data-edit]:focus,
+  body.gt-editing [data-sec-field]:focus {
     outline: 2px solid var(--amber-hi);
     background-color: rgba(24, 28, 22, 0.92);
     color: #fff;
   }
-  body.gt-editing [data-edit].gt-dirty {
+  body.gt-editing [data-edit].gt-dirty,
+  body.gt-editing section.gt-custom-sec.gt-sec-dirty {
     outline: 1.5px solid var(--green);
-    background-color: rgba(118, 196, 132, 0.10);
+    background-color: rgba(118, 196, 132, 0.08);
+  }
+  body.gt-editing section.gt-custom-sec {
+    position: relative;
+    outline: 1px dashed rgba(200, 174, 120, 0.35);
+    outline-offset: 8px;
+    border-radius: 2px;
+  }
+  .gt-sec-tools {
+    display: none;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 8px 12px;
+    background: rgba(16, 20, 16, 0.92);
+    border: 1px solid var(--line-hi);
+    border-left: 3px solid var(--amber);
+    font-family: var(--font-body);
+  }
+  body.gt-editing .gt-sec-tools { display: flex; }
+  .gt-sec-tools-lbl {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-right: 4px;
+  }
+  .gt-sec-nav-inp {
+    background: #0a0c0a;
+    border: 1px solid var(--line-hi);
+    color: var(--text);
+    padding: 4px 8px;
+    font-size: 12px;
+    font-family: var(--font-body);
+    width: 120px;
+  }
+  .gt-sec-nav-inp:focus { outline: none; border-color: var(--amber-hi); }
+  .gt-card-del {
+    display: none;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: #3b1c19;
+    border: 1px solid #964940;
+    color: #f4b7b0;
+    font-size: 11px;
+    line-height: 1;
+    padding: 3px 6px;
+    cursor: pointer;
+    z-index: 2;
+  }
+  .gt-card-del:hover { background: #5a2520; color: #fff; }
+  body.gt-editing .gt-custom-card { position: relative; }
+  body.gt-editing .gt-custom-card .gt-card-del { display: block; }
+  .gt-custom-text-box {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--gold);
+    padding: 20px 24px;
+    font-size: 15px;
+    line-height: 1.68;
+    color: var(--text);
+  }
+  .gt-custom-text-box code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    color: var(--gold-hi);
+    background: rgba(200, 174, 120, 0.10);
+    padding: 1px 6px;
+    border-radius: 2px;
   }
   #gt-editor-bar {
     display: none; position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 9990;
@@ -737,7 +812,7 @@
     font-family: var(--font-body);
   }
   body.gt-editing #gt-editor-bar { display: flex; }
-  .gt-eb-group { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .gt-eb-group { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
   .gt-eb-badge {
     font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em;
     color: #120e0a; background: var(--amber-hi); padding: 4px 9px; font-weight: 700; white-space: nowrap;
@@ -747,36 +822,38 @@
   }
   .gt-eb-btn {
     border: 1px solid var(--line-hi); background: #1a1f1a; color: var(--text);
-    padding: 6px 11px; font-size: 12.5px; cursor: pointer; font-family: var(--font-body);
+    padding: 6px 10px; font-size: 12.5px; cursor: pointer; font-family: var(--font-body);
     white-space: nowrap; transition: background 0.12s, border-color 0.12s;
   }
   .gt-eb-btn:hover { background: #262c25; border-color: var(--gold); }
   .gt-eb-btn:disabled { opacity: 0.45; cursor: default; }
+  .gt-eb-add { border-color: var(--amber); color: var(--sand-hi); background: rgba(196, 102, 34, 0.18); }
+  .gt-eb-add:hover { background: rgba(196, 102, 34, 0.32); border-color: var(--amber-hi); }
   .gt-eb-save {
     background: var(--green-dk); border-color: var(--green); color: #d8f5dd; font-weight: 600;
   }
   .gt-eb-save:hover:not(:disabled) { background: #2e5d36; }
   .gt-eb-danger { border-color: #7c3b33; color: #f0aba3; }
   .gt-eb-danger:hover { background: #3b1c19; border-color: #d96b5f; }
-  #gt-auth-modal {
+  .gt-modal-overlay {
     display: none; position: fixed; inset: 0; z-index: 9995;
     background: rgba(4, 6, 5, 0.84); align-items: center; justify-content: center; padding: 20px;
   }
-  #gt-auth-modal.open { display: flex; }
+  .gt-modal-overlay.open { display: flex; }
   .gt-modal-box {
-    width: 100%; max-width: 470px; background: #111511; border: 1px solid var(--line-hi);
+    width: 100%; max-width: 450px; background: #111511; border: 1px solid var(--line-hi);
     border-top: 3px solid var(--amber); padding: 24px; box-shadow: 0 18px 60px rgba(0,0,0,0.8);
   }
   .gt-modal-box h3 { font-family: var(--font-display); font-size: 20px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px; color: var(--sand-hi); }
   .gt-modal-box p { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin-bottom: 12px; }
-  .gt-modal-box input[type="password"] {
+  .gt-modal-lbl { display: block; font-size: 12px; color: var(--gold); font-family: var(--font-mono); letter-spacing: 0.05em; margin-bottom: 4px; text-transform: uppercase; }
+  .gt-modal-inp,
+  .gt-modal-select {
     width: 100%; padding: 10px 12px; background: #0a0c0a; border: 1px solid var(--line-hi);
-    color: var(--text); font-family: var(--font-mono); font-size: 13px; margin-bottom: 10px;
+    color: var(--text); font-family: var(--font-mono); font-size: 13px; margin-bottom: 12px;
   }
-  .gt-modal-box input[type="password"]:focus { outline: none; border-color: var(--amber-hi); }
+  .gt-modal-inp:focus, .gt-modal-select:focus { outline: none; border-color: var(--amber-hi); }
   .gt-modal-err { color: #f28b82; font-size: 12.5px; min-height: 18px; margin-bottom: 8px; }
-  .gt-modal-hint { font-size: 12px; color: var(--dim); line-height: 1.45; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-  .gt-modal-hint code { font-family: var(--font-mono); color: var(--gold); background: rgba(200,174,120,0.08); padding: 1px 4px; }
   #gt-toast {
     position: fixed; bottom: 22px; right: 22px; z-index: 9999; max-width: 420px;
     background: #141914; border: 1px solid var(--gold); border-left: 4px solid var(--green);
@@ -786,9 +863,9 @@
   #gt-toast.err { border-left-color: #d96b5f; border-color: #d96b5f; }
   #gt-toast.show { display: block; }
   #gt-toast a { color: var(--gold-hi); }
-  @media (max-width: 820px) {
-    body.gt-editing { padding-top: 86px; }
-    body.gt-editing header.nav { top: 86px; }
+  @media (max-width: 960px) {
+    body.gt-editing { padding-top: 94px; }
+    body.gt-editing header.nav { top: 94px; }
     #gt-editor-bar { height: auto; min-height: 56px; padding: 8px 12px; flex-wrap: wrap; }
   }
 </style>
@@ -1115,6 +1192,7 @@
       </div>
     </div>
   </section>
+  <div id="gt-custom-sections"></div>
 </main>
 
 <footer class="layer">
@@ -1137,33 +1215,50 @@
     <span class="gt-eb-count" id="gt-eb-count">Кликните по тексту на странице</span>
   </div>
   <div class="gt-eb-group">
+    <button class="gt-eb-btn gt-eb-add" id="gt-eb-add-sec" title="Добавить новый раздел">+ Раздел</button>
     <button class="gt-eb-btn" id="gt-eb-bold" title="Жирный текст (выделите фрагмент)"><b>B</b></button>
     <button class="gt-eb-btn" id="gt-eb-code" title="Код (выделите фрагмент)">&lt;/&gt;</button>
     <button class="gt-eb-btn" id="gt-eb-reset" title="Отменить несохранённые правки">↺ Отменить</button>
     <button class="gt-eb-btn" id="gt-eb-dl" title="Скачать content.json локально">↓ JSON</button>
-    <button class="gt-eb-btn gt-eb-save" id="gt-eb-save" disabled>✓ Сохранить на GitHub</button>
+    <button class="gt-eb-btn gt-eb-save" id="gt-eb-save" disabled>✓ Сохранить</button>
     <button class="gt-eb-btn" id="gt-eb-exit">Выход</button>
-    <button class="gt-eb-btn gt-eb-danger" id="gt-eb-logout" title="Удалить токен из браузера">Забыть токен</button>
+    <button class="gt-eb-btn gt-eb-danger" id="gt-eb-logout" title="Удалить ключ из браузера">Забыть ключ</button>
   </div>
 </div>
 
-<div id="gt-auth-modal" role="dialog" aria-modal="true" aria-labelledby="gt-auth-title">
+<div id="gt-auth-modal" class="gt-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gt-auth-title">
   <div class="gt-modal-box">
-    <h3 id="gt-auth-title">Вход в редактор GTarkov</h3>
-    <p>Вставьте GitHub-токен владельца репозитория <strong>smells1k/GTarkov</strong>. Токен проверяется напрямую через GitHub API — чужие пользователи без прав записи сохранить ничего не смогут.</p>
-    <input type="password" id="gt-tok-input" placeholder="github_pat_... или ghp_..." autocomplete="off">
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sand);margin-bottom:8px;cursor:pointer;">
-      <input type="checkbox" id="gt-tok-remember" checked> Запомнить токен только в этом браузере
+    <h3 id="gt-auth-title">Вход в редактор</h3>
+    <p>Введите спец. ключ владельца для доступа к редактированию сайта.</p>
+    <input class="gt-modal-inp" type="password" id="gt-tok-input" placeholder="Спец. ключ" autocomplete="off">
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sand);margin-bottom:10px;cursor:pointer;">
+      <input type="checkbox" id="gt-tok-remember" checked> Запомнить ключ в этом браузере
     </label>
     <div class="gt-modal-err" id="gt-auth-err"></div>
     <div style="display:flex;gap:10px;justify-content:flex-end;">
       <button class="gt-eb-btn" id="gt-auth-cancel">Отмена</button>
       <button class="gt-eb-btn gt-eb-save" id="gt-auth-submit">Войти</button>
     </div>
-    <div class="gt-modal-hint">
-      Совет: безопаснее выпустить отдельный <code>Fine-grained token</code> (<code>Settings → Developer settings</code>)
-      с доступом <strong>только</strong> к <code>smells1k/GTarkov</code> и правом <code>Contents: Read and write</code>.
-      Вызов редактора в любой момент: <code>#admin</code> или <code>Ctrl+Shift+E</code>.
+  </div>
+</div>
+
+<div id="gt-sec-modal" class="gt-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gt-sec-modal-title">
+  <div class="gt-modal-box">
+    <h3 id="gt-sec-modal-title">Новый раздел</h3>
+    <label class="gt-modal-lbl" for="gt-new-sec-title">Заголовок раздела</label>
+    <input class="gt-modal-inp" type="text" id="gt-new-sec-title" placeholder="Например: Частые вопросы">
+    <label class="gt-modal-lbl" for="gt-new-sec-kicker">Подзаголовок сверху</label>
+    <input class="gt-modal-inp" type="text" id="gt-new-sec-kicker" placeholder="// 07 • ДОПОЛНЕНИЕ">
+    <label class="gt-modal-lbl" for="gt-new-sec-nav">Пункт в меню (необязательно)</label>
+    <input class="gt-modal-inp" type="text" id="gt-new-sec-nav" placeholder="Например: FAQ">
+    <label class="gt-modal-lbl" for="gt-new-sec-layout">Формат блока</label>
+    <select class="gt-modal-select" id="gt-new-sec-layout">
+      <option value="cards">Карточки (сетка, можно добавлять/удалять)</option>
+      <option value="text">Текстовый блок</option>
+    </select>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px;">
+      <button class="gt-eb-btn" id="gt-sec-cancel">Отмена</button>
+      <button class="gt-eb-btn gt-eb-save" id="gt-sec-create">Добавить</button>
     </div>
   </div>
 </div>
@@ -1341,18 +1436,27 @@
       }).catch(() => {});
   } catch (_) {}
 
-  // 6. Live content.json loader + Visual Editor (#admin or Ctrl+Shift+E)
+  // 6. Live content.json loader + Visual Editor + Custom Sections Builder
   const GH_REPO = 'smells1k/GTarkov';
   const GH_PATH = 'docs/content.json';
-  const TOK_KEY = 'gtarkov_editor_token';
+  const KEY_STORE = 'gtarkov_editor_key';
+  const SECTIONS_KEY = '__sections';
   const ALLOWED_TAGS = new Set(['STRONG', 'B', 'EM', 'I', 'CODE', 'BR']);
 
   let baselineContent = {};
   let liveContent = {};
+  let baselineSections = [];
+  let liveSections = [];
   let dirtyKeys = new Set();
   let fileSha = null;
   let editMode = false;
-  let activeTok = null;
+  let activeKey = null;
+
+  const customMount = document.getElementById('gt-custom-sections');
+  const navLinksEl = document.querySelector('nav.nav-links');
+  const navCtaEl = navLinksEl ? navLinksEl.querySelector('.nav-cta') : null;
+
+  function cloneJson(v) { return JSON.parse(JSON.stringify(v)); }
 
   function sanitizeInlineHtml(raw) {
     const tpl = document.createElement('template');
@@ -1373,38 +1477,263 @@
     return out.replace(/\s+/g, ' ').trim();
   }
 
-  function escapeText(s) {
-    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-
   function applyContentToEl(el, val) {
-    if (el.dataset.editMode === 'text') {
-      el.textContent = val;
-    } else {
-      el.innerHTML = sanitizeInlineHtml(val);
-    }
+    if (el.dataset.editMode === 'text') el.textContent = val;
+    else el.innerHTML = sanitizeInlineHtml(val);
   }
 
   function readElValue(el) {
-    if (el.dataset.editMode === 'text') {
-      return el.textContent.replace(/\s+/g, ' ').trim();
-    }
+    if (el.dataset.editMode === 'text') return el.textContent.replace(/\s+/g, ' ').trim();
     return sanitizeInlineHtml(el.innerHTML);
   }
 
   function applyAllContent(data) {
     document.querySelectorAll('[data-edit]').forEach(el => {
       const k = el.dataset.edit;
-      if (Object.prototype.hasOwnProperty.call(data, k)) {
-        applyContentToEl(el, data[k]);
-      }
+      if (Object.prototype.hasOwnProperty.call(data, k)) applyContentToEl(el, data[k]);
     });
   }
 
+  function normalizeSections(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(s => s && typeof s === 'object').map((s, idx) => ({
+      id: String(s.id || `sec-custom-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, ''),
+      kicker: String(s.kicker ?? `// 0${7 + idx} • РАЗДЕЛ`),
+      title: String(s.title ?? 'Новый раздел'),
+      note: String(s.note ?? ''),
+      navLabel: String(s.navLabel ?? '').slice(0, 28),
+      layout: s.layout === 'text' ? 'text' : 'cards',
+      body: sanitizeInlineHtml(s.body ?? ''),
+      cards: Array.isArray(s.cards) ? s.cards.map((c, ci) => ({
+        idxLabel: String(c.idxLabel ?? `ITEM // 0${ci + 1}`),
+        tag: String(c.tag ?? ''),
+        title: String(c.title ?? 'Заголовок'),
+        desc: sanitizeInlineHtml(c.desc ?? '')
+      })) : []
+    }));
+  }
+
+  function isSectionsDirty() {
+    return JSON.stringify(liveSections) !== JSON.stringify(baselineSections);
+  }
+
+  function syncNavCustomLinks() {
+    if (!navLinksEl) return;
+    navLinksEl.querySelectorAll('a[data-custom-nav="1"]').forEach(a => a.remove());
+    liveSections.forEach(sec => {
+      const lbl = (sec.navLabel || '').trim();
+      if (!lbl) return;
+      const a = document.createElement('a');
+      a.href = '#' + sec.id;
+      a.textContent = lbl;
+      a.dataset.customNav = '1';
+      if (navCtaEl) navLinksEl.insertBefore(a, navCtaEl);
+      else navLinksEl.appendChild(a);
+    });
+  }
+
+  function makeEditableAttr(el, secIdx, field, isPlain, cardIdx) {
+    el.dataset.secField = field;
+    el.dataset.secIdx = String(secIdx);
+    if (cardIdx !== undefined) el.dataset.cardIdx = String(cardIdx);
+    if (isPlain) el.dataset.editMode = 'text';
+    if (editMode) {
+      el.setAttribute('contenteditable', 'true');
+      el.setAttribute('spellcheck', 'false');
+    }
+  }
+
+  function renderCustomSections() {
+    if (!customMount) return;
+    customMount.textContent = '';
+    const secDirty = isSectionsDirty();
+
+    liveSections.forEach((sec, si) => {
+      const section = document.createElement('section');
+      section.className = 'block gt-custom-sec' + (secDirty ? ' gt-sec-dirty' : '');
+      section.id = sec.id;
+
+      // Editor-only control bar for this section
+      const tools = document.createElement('div');
+      tools.className = 'gt-sec-tools';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'gt-sec-tools-lbl';
+      lbl.textContent = `Секция #${si + 1}`;
+      tools.appendChild(lbl);
+
+      const navLbl = document.createElement('span');
+      navLbl.style.cssText = 'font-size:12px;color:var(--muted);';
+      navLbl.textContent = 'Меню:';
+      tools.appendChild(navLbl);
+
+      const navInp = document.createElement('input');
+      navInp.type = 'text';
+      navInp.className = 'gt-sec-nav-inp';
+      navInp.placeholder = 'скрыт из меню';
+      navInp.value = sec.navLabel || '';
+      navInp.addEventListener('input', () => {
+        liveSections[si].navLabel = navInp.value.slice(0, 28);
+        syncNavCustomLinks();
+        updateToolbar();
+      });
+      tools.appendChild(navInp);
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'gt-eb-btn';
+      upBtn.textContent = '↑';
+      upBtn.title = 'Поднять выше';
+      upBtn.disabled = si === 0;
+      upBtn.addEventListener('click', () => {
+        if (si === 0) return;
+        const tmp = liveSections[si - 1];
+        liveSections[si - 1] = liveSections[si];
+        liveSections[si] = tmp;
+        renderCustomSections();
+        updateToolbar();
+      });
+      tools.appendChild(upBtn);
+
+      const dnBtn = document.createElement('button');
+      dnBtn.type = 'button';
+      dnBtn.className = 'gt-eb-btn';
+      dnBtn.textContent = '↓';
+      dnBtn.title = 'Опустить ниже';
+      dnBtn.disabled = si === liveSections.length - 1;
+      dnBtn.addEventListener('click', () => {
+        if (si >= liveSections.length - 1) return;
+        const tmp = liveSections[si + 1];
+        liveSections[si + 1] = liveSections[si];
+        liveSections[si] = tmp;
+        renderCustomSections();
+        updateToolbar();
+      });
+      tools.appendChild(dnBtn);
+
+      if (sec.layout === 'cards') {
+        const addCardBtn = document.createElement('button');
+        addCardBtn.type = 'button';
+        addCardBtn.className = 'gt-eb-btn gt-eb-add';
+        addCardBtn.textContent = '+ Карточка';
+        addCardBtn.addEventListener('click', () => {
+          const nextNum = liveSections[si].cards.length + 1;
+          liveSections[si].cards.push({
+            idxLabel: `ITEM // 0${nextNum}`,
+            tag: 'Новое',
+            title: 'Заголовок карточки',
+            desc: 'Кликните, чтобы написать описание.'
+          });
+          renderCustomSections();
+          updateToolbar();
+        });
+        tools.appendChild(addCardBtn);
+      }
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'gt-eb-btn gt-eb-danger';
+      delBtn.textContent = '✕ Удалить раздел';
+      delBtn.style.marginLeft = 'auto';
+      delBtn.addEventListener('click', () => {
+        if (!confirm(`Удалить раздел «${sec.title}»?`)) return;
+        liveSections.splice(si, 1);
+        renderCustomSections();
+        updateToolbar();
+      });
+      tools.appendChild(delBtn);
+      section.appendChild(tools);
+
+      // Section header (identical styling to built-in sections)
+      const head = document.createElement('div');
+      head.className = 'sec-head';
+      const headLeft = document.createElement('div');
+
+      const kicker = document.createElement('div');
+      kicker.className = 'sec-kicker';
+      kicker.textContent = sec.kicker;
+      makeEditableAttr(kicker, si, 'kicker', true);
+      headLeft.appendChild(kicker);
+
+      const h2 = document.createElement('h2');
+      h2.className = 'sec-title';
+      h2.textContent = sec.title;
+      makeEditableAttr(h2, si, 'title', true);
+      headLeft.appendChild(h2);
+      head.appendChild(headLeft);
+
+      const note = document.createElement('p');
+      note.className = 'sec-note';
+      note.innerHTML = sanitizeInlineHtml(sec.note || (editMode ? 'Кликните, чтобы добавить описание раздела.' : ''));
+      if (!sec.note && !editMode) note.style.display = 'none';
+      makeEditableAttr(note, si, 'note', false);
+      head.appendChild(note);
+      section.appendChild(head);
+
+      // Section body
+      if (sec.layout === 'text') {
+        const box = document.createElement('div');
+        box.className = 'gt-custom-text-box';
+        box.innerHTML = sanitizeInlineHtml(sec.body || 'Кликните, чтобы ввести текст раздела.');
+        makeEditableAttr(box, si, 'body', false);
+        section.appendChild(box);
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'feat-grid';
+        sec.cards.forEach((c, ci) => {
+          const card = document.createElement('article');
+          card.className = 'feat-card gt-custom-card';
+
+          const cDel = document.createElement('button');
+          cDel.type = 'button';
+          cDel.className = 'gt-card-del';
+          cDel.title = 'Удалить карточку';
+          cDel.textContent = '✕';
+          cDel.addEventListener('click', () => {
+            liveSections[si].cards.splice(ci, 1);
+            renderCustomSections();
+            updateToolbar();
+          });
+          card.appendChild(cDel);
+
+          const idxDiv = document.createElement('div');
+          idxDiv.className = 'feat-idx';
+          const idxSpan = document.createElement('span');
+          idxSpan.textContent = c.idxLabel;
+          makeEditableAttr(idxSpan, si, 'card_idxLabel', true, ci);
+          idxDiv.appendChild(idxSpan);
+
+          if (c.tag || editMode) {
+            const tagSpan = document.createElement('span');
+            tagSpan.className = 'feat-tag';
+            tagSpan.textContent = c.tag || (editMode ? 'тег' : '');
+            makeEditableAttr(tagSpan, si, 'card_tag', true, ci);
+            idxDiv.appendChild(tagSpan);
+          }
+          card.appendChild(idxDiv);
+
+          const ch3 = document.createElement('h3');
+          ch3.textContent = c.title;
+          makeEditableAttr(ch3, si, 'card_title', true, ci);
+          card.appendChild(ch3);
+
+          const cp = document.createElement('p');
+          cp.innerHTML = sanitizeInlineHtml(c.desc);
+          makeEditableAttr(cp, si, 'card_desc', false, ci);
+          card.appendChild(cp);
+
+          grid.appendChild(card);
+        });
+        section.appendChild(grid);
+      }
+      customMount.appendChild(section);
+    });
+
+    syncNavCustomLinks();
+  }
+
   window.__gtGetContent = (k) => (Object.prototype.hasOwnProperty.call(liveContent, k) ? liveContent[k] : null);
-  window.__gtMarkDirty = (el) => {
-    el.classList.toggle('gt-dirty', dirtyKeys.has(el.dataset.edit));
-  };
+  window.__gtMarkDirty = (el) => { el.classList.toggle('gt-dirty', dirtyKeys.has(el.dataset.edit)); };
 
   // Capture inline defaults first
   document.querySelectorAll('[data-edit]').forEach(el => {
@@ -1415,14 +1744,23 @@
   baselineContent['shot_cap_maps'] = shots.maps.cap;
   liveContent['shot_cap_maps'] = shots.maps.cap;
 
-  // Fetch published docs/content.json with cache busting so edits appear right after Pages deploy
+  // Fetch published content.json
   fetch('./content.json?t=' + Date.now(), { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : null))
     .then(data => {
       if (!data || typeof data !== 'object') return;
-      baselineContent = Object.assign({}, baselineContent, data);
+      if (Object.prototype.hasOwnProperty.call(data, SECTIONS_KEY)) {
+        baselineSections = normalizeSections(data[SECTIONS_KEY]);
+        liveSections = cloneJson(baselineSections);
+      }
+      const textOnly = Object.assign({}, data);
+      delete textOnly[SECTIONS_KEY];
+      baselineContent = Object.assign({}, baselineContent, textOnly);
       liveContent = Object.assign({}, baselineContent);
-      if (!editMode) applyAllContent(liveContent);
+      if (!editMode) {
+        applyAllContent(liveContent);
+        renderCustomSections();
+      }
     })
     .catch(() => {});
 
@@ -1446,43 +1784,51 @@
     toastTimer = setTimeout(() => { toastEl.classList.remove('show'); }, isErr ? 7000 : 5500);
   }
 
+  function hasUnsaved() {
+    return dirtyKeys.size > 0 || isSectionsDirty();
+  }
+
   function updateToolbar() {
     const cnt = dirtyKeys.size;
-    document.getElementById('gt-eb-count').textContent = cnt === 0
-      ? 'Кликните по любому тексту, чтобы изменить'
-      : `Изменено полей: ${cnt}`;
-    document.getElementById('gt-eb-save').disabled = cnt === 0;
+    const secMod = isSectionsDirty();
+    const parts = [];
+    if (cnt > 0) parts.push(`полей: ${cnt}`);
+    if (secMod) parts.push('разделы изменены');
+    document.getElementById('gt-eb-count').textContent = parts.length === 0
+      ? 'Кликните по тексту или нажмите «+ Раздел»'
+      : 'Изменено — ' + parts.join(', ');
+    document.getElementById('gt-eb-save').disabled = parts.length === 0;
   }
 
-  function getStoredToken() {
-    try { return sessionStorage.getItem(TOK_KEY) || localStorage.getItem(TOK_KEY) || ''; }
+  function getStoredKey() {
+    try { return sessionStorage.getItem(KEY_STORE) || localStorage.getItem(KEY_STORE) || ''; }
     catch (_) { return ''; }
   }
-  function saveStoredToken(tok, remember) {
+  function saveStoredKey(val, remember) {
     try {
-      sessionStorage.removeItem(TOK_KEY);
-      localStorage.removeItem(TOK_KEY);
-      if (remember) localStorage.setItem(TOK_KEY, tok);
-      else sessionStorage.setItem(TOK_KEY, tok);
+      sessionStorage.removeItem(KEY_STORE);
+      localStorage.removeItem(KEY_STORE);
+      if (remember) localStorage.setItem(KEY_STORE, val);
+      else sessionStorage.setItem(KEY_STORE, val);
     } catch (_) {}
   }
-  function clearStoredToken() {
-    try { sessionStorage.removeItem(TOK_KEY); localStorage.removeItem(TOK_KEY); } catch (_) {}
+  function clearStoredKey() {
+    try { sessionStorage.removeItem(KEY_STORE); localStorage.removeItem(KEY_STORE); } catch (_) {}
   }
 
-  async function verifyWriteAccess(tok) {
+  async function verifyWriteAccess(val) {
     const r = await fetch(`https://api.github.com/repos/${GH_REPO}`, {
-      headers: { Authorization: `token ${tok}`, Accept: 'application/vnd.github+json' },
+      headers: { Authorization: `token ${val}`, Accept: 'application/vnd.github+json' },
       cache: 'no-store'
     });
     if (!r.ok) {
-      if (r.status === 401) throw new Error('Неверный токен (401).');
-      if (r.status === 403) throw new Error('Нет доступа или лимит API (403).');
-      throw new Error(`Ошибка GitHub API (${r.status}).`);
+      if (r.status === 401) throw new Error('Неверный спец. ключ.');
+      if (r.status === 403) throw new Error('Доступ запрещён.');
+      throw new Error(`Ошибка проверки (${r.status}).`);
     }
     const info = await r.json();
     if (!info.permissions || !info.permissions.push) {
-      throw new Error('У этого токена нет права записи (push) в репозиторий smells1k/GTarkov.');
+      throw new Error('У этого ключа нет прав на редактирование.');
     }
     return true;
   }
@@ -1498,29 +1844,46 @@
         el.removeAttribute('contenteditable');
       }
     });
+    renderCustomSections();
     if (on) {
-      // Ensure android steps stay visible if user switched tab; keep OST openable only when clicking non-text
       updateToolbar();
-      showToast('Редактор включён: кликайте по тексту и жмите «Сохранить на GitHub».');
+      showToast('Редактор включён: правьте текст или жмите «+ Раздел».');
     }
   }
 
-  // Intercept navigation clicks on editable elements while in edit mode
   document.addEventListener('click', e => {
     if (!editMode) return;
-    if (e.target.closest('#gt-editor-bar, #gt-auth-modal, #gt-toast')) return;
-    const ed = e.target.closest('[data-edit]');
+    if (e.target.closest('#gt-editor-bar, .gt-modal-overlay, #gt-toast, .gt-sec-tools, .gt-card-del')) return;
+    const ed = e.target.closest('[data-edit], [data-sec-field]');
     if (ed) {
       const link = ed.closest('a');
       if (link) e.preventDefault();
       if (ed.tagName === 'SUMMARY') e.preventDefault();
-      // Disable lightbox trigger when clicking shot caption in edit mode
       if (ed.id === 'shot-cap') e.stopPropagation();
     }
   }, true);
 
   document.addEventListener('input', e => {
     if (!editMode) return;
+    const secEl = e.target.closest('[data-sec-field]');
+    if (secEl) {
+      const si = parseInt(secEl.dataset.secIdx, 10);
+      const fld = secEl.dataset.secField;
+      const val = readElValue(secEl);
+      if (liveSections[si]) {
+        if (fld.startsWith('card_')) {
+          const ci = parseInt(secEl.dataset.cardIdx, 10);
+          const ck = fld.slice(5);
+          if (liveSections[si].cards[ci]) liveSections[si].cards[ci][ck] = val;
+        } else {
+          liveSections[si][fld] = val;
+        }
+        const host = secEl.closest('section.gt-custom-sec');
+        if (host) host.classList.toggle('gt-sec-dirty', isSectionsDirty());
+        updateToolbar();
+      }
+      return;
+    }
     const el = e.target.closest('[data-edit]');
     if (!el) return;
     const k = el.dataset.edit;
@@ -1536,17 +1899,16 @@
     updateToolbar();
   });
 
-  // Prevent rich-paste chaos: paste plain text in edit mode
+  // Paste plain text inside editable regions
   document.addEventListener('paste', e => {
     if (!editMode) return;
-    const el = e.target.closest('[data-edit]');
+    const el = e.target.closest('[data-edit], [data-sec-field]');
     if (!el) return;
     e.preventDefault();
     const txt = (e.clipboardData || window.clipboardData).getData('text/plain');
     document.execCommand('insertText', false, txt);
   });
 
-  // Inline formatting helpers (B / </>)
   function wrapSelection(tagName) {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
@@ -1554,7 +1916,7 @@
       return;
     }
     const anchorEl = (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
-    const ed = anchorEl && anchorEl.closest('[data-edit]');
+    const ed = anchorEl && anchorEl.closest('[data-edit], [data-sec-field]');
     if (!ed || ed.dataset.editMode === 'text') {
       showToast('В этом заголовке разрешён только обычный текст.', true);
       return;
@@ -1570,18 +1932,70 @@
   document.getElementById('gt-eb-bold').addEventListener('click', () => wrapSelection('strong'));
   document.getElementById('gt-eb-code').addEventListener('click', () => wrapSelection('code'));
 
+  // Add Section modal
+  const secModal = document.getElementById('gt-sec-modal');
+  const newSecTitle = document.getElementById('gt-new-sec-title');
+  const newSecKicker = document.getElementById('gt-new-sec-kicker');
+  const newSecNav = document.getElementById('gt-new-sec-nav');
+  const newSecLayout = document.getElementById('gt-new-sec-layout');
+
+  document.getElementById('gt-eb-add-sec').addEventListener('click', () => {
+    const num = String(7 + liveSections.length).padStart(2, '0');
+    newSecTitle.value = '';
+    newSecKicker.value = `// ${num} • НОВЫЙ РАЗДЕЛ`;
+    newSecNav.value = '';
+    newSecLayout.value = 'cards';
+    secModal.classList.add('open');
+    setTimeout(() => newSecTitle.focus(), 50);
+  });
+  document.getElementById('gt-sec-cancel').addEventListener('click', () => secModal.classList.remove('open'));
+  document.getElementById('gt-sec-create').addEventListener('click', () => {
+    const layout = newSecLayout.value === 'text' ? 'text' : 'cards';
+    const id = 'sec-' + Date.now().toString(36);
+    const num = String(7 + liveSections.length).padStart(2, '0');
+    const sec = {
+      id,
+      kicker: newSecKicker.value.trim() || `// ${num} • НОВЫЙ РАЗДЕЛ`,
+      title: newSecTitle.value.trim() || 'Новый раздел',
+      note: 'Кликните, чтобы написать описание раздела.',
+      navLabel: newSecNav.value.trim().slice(0, 28),
+      layout,
+      body: 'Кликните сюда и введите текст. Можно выделять слова и нажимать <strong>B</strong> или <code>&lt;/&gt;</code>.',
+      cards: layout === 'cards' ? [
+        { idxLabel: 'ITEM // 01', tag: 'Инфо', title: 'Первая карточка', desc: 'Кликните по тексту, чтобы отредактировать.' },
+        { idxLabel: 'ITEM // 02', tag: 'Инфо', title: 'Вторая карточка', desc: 'Кнопка «+ Карточка» сверху добавит ещё.' }
+      ] : []
+    };
+    liveSections.push(sec);
+    secModal.classList.remove('open');
+    renderCustomSections();
+    updateToolbar();
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showToast('Раздел добавлен! Не забудьте нажать «✓ Сохранить».');
+  });
+
+  function buildPayload() {
+    const payload = {};
+    Object.keys(liveContent).forEach(k => { payload[k] = liveContent[k]; });
+    payload[SECTIONS_KEY] = cloneJson(liveSections);
+    return payload;
+  }
+
   document.getElementById('gt-eb-reset').addEventListener('click', () => {
-    if (dirtyKeys.size === 0) return;
+    if (!hasUnsaved()) return;
     liveContent = Object.assign({}, baselineContent);
+    liveSections = cloneJson(baselineSections);
     dirtyKeys.clear();
     applyAllContent(liveContent);
     document.querySelectorAll('.gt-dirty').forEach(el => el.classList.remove('gt-dirty'));
+    renderCustomSections();
     updateToolbar();
     showToast('Несохранённые изменения отменены.');
   });
 
   document.getElementById('gt-eb-dl').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(liveContent, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+    const blob = new Blob([JSON.stringify(buildPayload(), null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'content.json';
@@ -1590,16 +2004,16 @@
   });
 
   document.getElementById('gt-eb-exit').addEventListener('click', () => {
-    if (dirtyKeys.size > 0 && !confirm('Есть несохранённые правки. Выйти из редактора?')) return;
+    if (hasUnsaved() && !confirm('Есть несохранённые правки. Выйти из редактора?')) return;
     setEditMode(false);
     if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
   });
 
   document.getElementById('gt-eb-logout').addEventListener('click', () => {
-    clearStoredToken();
-    activeTok = null;
+    clearStoredKey();
+    activeKey = null;
     setEditMode(false);
-    showToast('Токен удалён из этого браузера.');
+    showToast('Ключ удалён из этого браузера.');
     if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
   });
 
@@ -1611,29 +2025,26 @@
   }
 
   document.getElementById('gt-eb-save').addEventListener('click', async () => {
-    if (!activeTok) { openAuthModal(); return; }
+    if (!activeKey) { openAuthModal(); return; }
     const btn = document.getElementById('gt-eb-save');
     btn.disabled = true;
     const oldTxt = btn.textContent;
     btn.textContent = 'Сохраняю...';
     try {
-      // Always fetch fresh SHA to avoid 409 conflict
       const getRes = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}?ref=main`, {
-        headers: { Authorization: `token ${activeTok}`, Accept: 'application/vnd.github+json' },
+        headers: { Authorization: `token ${activeKey}`, Accept: 'application/vnd.github+json' },
         cache: 'no-store'
       });
       if (getRes.ok) {
         const meta = await getRes.json();
         fileSha = meta.sha;
       } else if (getRes.status !== 404) {
-        throw new Error(`Не удалось получить SHA (${getRes.status}).`);
+        throw new Error(`Ошибка загрузки состояния (${getRes.status}).`);
       }
 
-      const payloadObj = {};
-      Object.keys(liveContent).forEach(k => { payloadObj[k] = liveContent[k]; });
-      const bodyStr = JSON.stringify(payloadObj, null, 2) + '\n';
+      const bodyStr = JSON.stringify(buildPayload(), null, 2) + '\n';
       const putBody = {
-        message: `Site edit: update content.json (${dirtyKeys.size} fields)`,
+        message: `Site edit: update content.json (${dirtyKeys.size} fields, ${liveSections.length} custom sections)`,
         content: utf8ToBase64(bodyStr),
         branch: 'main'
       };
@@ -1642,25 +2053,28 @@
       const putRes = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`, {
         method: 'PUT',
         headers: {
-          Authorization: `token ${activeTok}`,
+          Authorization: `token ${activeKey}`,
           Accept: 'application/vnd.github+json',
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(putBody)
       });
       if (!putRes.ok) {
-        const errData = await putRes.json().catch(() => ({}));
-        throw new Error(`GitHub ${putRes.status}: ${errData.message || 'ошибка сохранения'}`);
+        throw new Error(`Не удалось сохранить (${putRes.status}).`);
       }
       const saved = await putRes.json();
       fileSha = saved.content && saved.content.sha ? saved.content.sha : fileSha;
       baselineContent = Object.assign({}, liveContent);
+      baselineSections = cloneJson(liveSections);
       dirtyKeys.clear();
-      document.querySelectorAll('.gt-dirty').forEach(el => el.classList.remove('gt-dirty'));
+      document.querySelectorAll('.gt-dirty, .gt-sec-dirty').forEach(el => {
+        el.classList.remove('gt-dirty');
+        el.classList.remove('gt-sec-dirty');
+      });
       updateToolbar();
-      showToast('Сохранено! Сайт обновится через ~1 мин.', false, saved.commit && saved.commit.html_url, 'Коммит');
+      showToast('Сохранено! Сайт обновится через ~1 мин.', false, saved.commit && saved.commit.html_url, 'Изменения');
     } catch (err) {
-      showToast(err.message || 'Ошибка сохранения', true);
+      showToast(err.message || 'Ошибка сохранения.', true);
     } finally {
       btn.textContent = oldTxt;
       updateToolbar();
@@ -1674,15 +2088,15 @@
   const authSubmit = document.getElementById('gt-auth-submit');
 
   async function tryStartEditor() {
-    const saved = getStoredToken();
+    const saved = getStoredKey();
     if (saved) {
       try {
         await verifyWriteAccess(saved);
-        activeTok = saved;
+        activeKey = saved;
         setEditMode(true);
         return;
       } catch (_) {
-        clearStoredToken();
+        clearStoredKey();
       }
     }
     openAuthModal();
@@ -1698,19 +2112,19 @@
     if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
   });
   async function handleAuthSubmit() {
-    const tok = tokInput.value.trim();
-    if (!tok) { authErr.textContent = 'Введите токен.'; return; }
+    const val = tokInput.value.trim();
+    if (!val) { authErr.textContent = 'Введите спец. ключ.'; return; }
     authSubmit.disabled = true;
     authSubmit.textContent = 'Проверяю...';
     authErr.textContent = '';
     try {
-      await verifyWriteAccess(tok);
-      activeTok = tok;
-      saveStoredToken(tok, document.getElementById('gt-tok-remember').checked);
+      await verifyWriteAccess(val);
+      activeKey = val;
+      saveStoredKey(val, document.getElementById('gt-tok-remember').checked);
       authModal.classList.remove('open');
       setEditMode(true);
     } catch (err) {
-      authErr.textContent = err.message || 'Ошибка проверки токена.';
+      authErr.textContent = err.message || 'Ошибка проверки ключа.';
     } finally {
       authSubmit.disabled = false;
       authSubmit.textContent = 'Войти';
@@ -1729,7 +2143,7 @@
     }
   });
   window.addEventListener('beforeunload', e => {
-    if (editMode && dirtyKeys.size > 0) {
+    if (editMode && hasUnsaved()) {
       e.preventDefault();
       e.returnValue = '';
     }
