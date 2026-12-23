@@ -65,20 +65,76 @@ local function getMapMeta(mapName)
     return { id = "other", label = pref ~= "" and string.upper(string.sub(pref, 1, 4)) or "MAP", col = Color(166, 168, 154) }
 end
 
-local function getMapThumb(mapName)
+local function readPngSize(path)
+    local f = file.Open(path, "rb", "GAME")
+    if not f then return nil, nil end
+    local hdr = f:Read(24)
+    f:Close()
+    if not hdr or #hdr < 24 then return nil, nil end
+    if string.sub(hdr, 1, 8) ~= "\137PNG\r\n\026\n" then return nil, nil end
+    local b1, b2, b3, b4 = string.byte(hdr, 17, 20)
+    local c1, c2, c3, c4 = string.byte(hdr, 21, 24)
+    local pw = ((b1 * 256 + b2) * 256 + b3) * 256 + b4
+    local ph = ((c1 * 256 + c2) * 256 + c3) * 256 + c4
+    if pw > 0 and ph > 0 then return pw, ph end
+    return nil, nil
+end
+
+local function getMapThumbInfo(mapName)
     local key = string.lower(mapName or "")
     if thumbCache[key] ~= nil then return thumbCache[key] or nil end
     for _, path in ipairs({ "maps/thumb/" .. key .. ".png", "maps/" .. key .. ".png" }) do
         if file.Exists(path, "GAME") then
-            local mat = Material(path, "noclamp smooth")
+            local mat = Material(path, "smooth")
             if mat and not mat:IsError() then
-                thumbCache[key] = mat
-                return mat
+                local pw, ph = readPngSize(path)
+                if not pw or not ph then
+                    pw = tonumber(mat:Width()) or 0
+                    ph = tonumber(mat:Height()) or 0
+                end
+                thumbCache[key] = { mat = mat, w = pw, h = ph }
+                return thumbCache[key]
             end
         end
     end
     thumbCache[key] = false
     return nil
+end
+
+local function getMapThumb(mapName)
+    local info = getMapThumbInfo(mapName)
+    return info and info.mat or nil
+end
+
+-- Отрисовка превью карты в режиме cover (без растягивания и без чёрных полос)
+local function drawMapThumb(mapName, x, y, w, h, alpha)
+    local info = getMapThumbInfo(mapName)
+    if not info or not info.mat then return false end
+    local tw, th = info.w, info.h
+    if not tw or not th or tw <= 0 or th <= 0 then
+        tw = tonumber(info.mat:Width()) or 0
+        th = tonumber(info.mat:Height()) or 0
+    end
+    surface.SetDrawColor(255, 255, 255, alpha or 255)
+    surface.SetMaterial(info.mat)
+    if tw > 0 and th > 0 and w > 0 and h > 0 then
+        local imgAsp = tw / th
+        local boxAsp = w / h
+        local u0, v0, u1, v1 = 0, 0, 1, 1
+        if imgAsp > boxAsp then
+            local span = boxAsp / imgAsp
+            local pad = (1 - span) * 0.5
+            u0, u1 = pad, 1 - pad
+        elseif imgAsp < boxAsp then
+            local span = imgAsp / boxAsp
+            local pad = (1 - span) * 0.5
+            v0, v1 = pad, 1 - pad
+        end
+        surface.DrawTexturedRectUV(x, y, w, h, u0, v0, u1, v1)
+    else
+        surface.DrawTexturedRect(x, y, w, h)
+    end
+    return true
 end
 
 local function fmtDuration(sec)
@@ -247,6 +303,7 @@ end)
 E.GetCachedMaps = function() return cachedMaps end
 E.GetCachedBunkerMap = function() return cachedBunkerMap end
 E.GetMapThumb = getMapThumb
+E.DrawMapThumb = drawMapThumb
 E.GetMapMeta = getMapMeta
 
 local function sendAdmin(cmd, val, nv)
