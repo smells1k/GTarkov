@@ -803,6 +803,77 @@
     padding: 1px 6px;
     border-radius: 2px;
   }
+  .gt-shot-tools {
+    display: none;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    background: rgba(16, 20, 16, 0.92);
+    border: 1px solid var(--line-hi);
+    border-left: 3px solid var(--amber);
+    font-family: var(--font-body);
+  }
+  body.gt-editing .gt-shot-tools { display: flex; }
+  body.gt-editing #shot-frame.gt-drop-over {
+    outline: 2px dashed var(--amber-hi);
+    outline-offset: 4px;
+    filter: brightness(1.1);
+  }
+  .gt-shot-pending {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #9ae2a7;
+    background: rgba(65, 130, 78, 0.22);
+    border: 1px solid rgba(118, 196, 132, 0.45);
+    padding: 3px 8px;
+  }
+  .gt-shot-preview-box {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #080a08;
+    border: 1px solid var(--line-hi);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    margin-bottom: 10px;
+    position: relative;
+  }
+  .gt-shot-preview-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .gt-shot-preview-empty {
+    font-size: 12.5px;
+    color: var(--dim);
+    text-align: center;
+    padding: 12px;
+  }
+  .gt-file-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--amber);
+    background: rgba(196, 102, 34, 0.18);
+    color: var(--sand-hi);
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    width: 100%;
+    margin-bottom: 10px;
+  }
+  .gt-file-btn:hover { background: rgba(196, 102, 34, 0.30); }
+  .gt-shot-note {
+    font-size: 11.5px;
+    color: var(--dim);
+    margin: -6px 0 10px;
+    line-height: 1.4;
+  }
   #gt-editor-bar {
     display: none; position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 9990;
     background: rgba(12, 15, 12, 0.97); border-bottom: 2px solid var(--amber);
@@ -977,10 +1048,20 @@
         <div class="sec-kicker" data-edit="sec2_kicker" data-edit-mode="text">// 02 • ИНТЕРФЕЙС</div>
         <h2 class="sec-title" data-edit="sec2_title" data-edit-mode="text">Превью экранов</h2>
       </div>
-      <div class="tabs" role="tablist">
+      <div class="tabs" id="shot-tabs" role="tablist">
         <button class="tab-btn active" data-shot="menu">Главное меню</button>
         <button class="tab-btn" data-shot="maps">Выбор локации</button>
       </div>
+    </div>
+
+    <div class="gt-shot-tools" id="gt-shot-tools">
+      <span class="gt-sec-tools-lbl">Скриншоты</span>
+      <button type="button" class="gt-eb-btn gt-eb-add" id="gt-shot-add">+ Добавить скрин</button>
+      <button type="button" class="gt-eb-btn" id="gt-shot-edit">✎ Изменить текущий</button>
+      <button type="button" class="gt-eb-btn" id="gt-shot-left" title="Сдвинуть вкладку влево">←</button>
+      <button type="button" class="gt-eb-btn" id="gt-shot-right" title="Сдвинуть вкладку вправо">→</button>
+      <button type="button" class="gt-eb-btn gt-eb-danger" id="gt-shot-del">✕ Удалить</button>
+      <span class="gt-shot-pending" id="gt-shot-pending" style="display:none;"></span>
     </div>
 
     <div class="shot-frame" id="shot-frame" title="Кликните, чтобы открыть крупно">
@@ -1262,6 +1343,30 @@
   </div>
 </div>
 
+<div id="gt-shot-modal" class="gt-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gt-shot-modal-title">
+  <div class="gt-modal-box" style="max-width:520px;">
+    <h3 id="gt-shot-modal-title">Скриншот</h3>
+    <div class="gt-shot-preview-box">
+      <img id="gt-sm-preview" src="" alt="" style="display:none;">
+      <div class="gt-shot-preview-empty" id="gt-sm-empty">Выберите изображение (PNG, JPG, WebP, GIF) или вставьте ссылку ниже</div>
+    </div>
+    <label class="gt-file-btn" for="gt-sm-file">📁 Выбрать картинку с компьютера</label>
+    <input type="file" id="gt-sm-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
+    <div class="gt-shot-note" id="gt-sm-file-info">Большие картинки автоматически сжимаются до 1920px (WebP) для быстрой загрузки. GIF остаются без изменений.</div>
+    <label class="gt-modal-lbl" for="gt-sm-url">Или ссылка на картинку (необязательно)</label>
+    <input class="gt-modal-inp" type="url" id="gt-sm-url" placeholder="https://...">
+    <label class="gt-modal-lbl" for="gt-sm-label">Название вкладки</label>
+    <input class="gt-modal-inp" type="text" id="gt-sm-label" placeholder="Например: Главное меню">
+    <label class="gt-modal-lbl" for="gt-sm-cap">Подпись под скриншотом</label>
+    <input class="gt-modal-inp" type="text" id="gt-sm-cap" placeholder="Короткое описание экрана">
+    <div class="gt-modal-err" id="gt-sm-err"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button class="gt-eb-btn" id="gt-sm-cancel">Отмена</button>
+      <button class="gt-eb-btn gt-eb-save" id="gt-sm-apply">Применить</button>
+    </div>
+  </div>
+</div>
+
 <div id="gt-toast"></div>
 
 <script>
@@ -1367,14 +1472,7 @@
   const shotCap = document.getElementById('shot-cap');
   document.querySelectorAll('[data-shot]').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-shot]').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const s = shots[btn.dataset.shot];
-      shotImg.src = s.src; shotImg.alt = s.alt;
-      const capKey = 'shot_cap_' + btn.dataset.shot;
-      shotCap.dataset.edit = capKey;
-      shotCap.textContent = (window.__gtGetContent && window.__gtGetContent(capKey)) || s.cap;
-      if (window.__gtMarkDirty) window.__gtMarkDirty(shotCap);
+      if (window.__gtSelectShot) window.__gtSelectShot(btn.dataset.shot);
     });
   });
   const lb = document.getElementById('lightbox');
@@ -1440,12 +1538,22 @@
   const GH_PATH = 'docs/content.json';
   const KEY_STORE = 'gtarkov_editor_key';
   const SECTIONS_KEY = '__sections';
+  const SHOTS_KEY = '__shots';
+  const SHOTS_DIR = 'docs/shots';
   const ALLOWED_TAGS = new Set(['STRONG', 'B', 'EM', 'I', 'CODE', 'BR']);
 
   let baselineContent = {};
   let liveContent = {};
   let baselineSections = [];
   let liveSections = [];
+  const defaultShots = [
+    { id: 'menu', label: 'Главное меню', alt: shots.menu.alt, cap: shots.menu.cap, src: '' },
+    { id: 'maps', label: 'Выбор локации', alt: shots.maps.alt, cap: shots.maps.cap, src: '' }
+  ];
+  let baselineShots = cloneJson(defaultShots);
+  let liveShots = cloneJson(defaultShots);
+  let activeShotId = 'menu';
+  let pendingShotFiles = {};
   let dirtyKeys = new Set();
   let fileSha = null;
   let editMode = false;
@@ -1515,6 +1623,75 @@
   function isSectionsDirty() {
     return JSON.stringify(liveSections) !== JSON.stringify(baselineSections);
   }
+  function isShotsDirty() {
+    return Object.keys(pendingShotFiles).length > 0 || JSON.stringify(liveShots) !== JSON.stringify(baselineShots);
+  }
+  function resolveShotSrc(s) {
+    if (pendingShotFiles[s.id]) return pendingShotFiles[s.id].previewUrl;
+    if (s.src) return s.src;
+    if (shots[s.id] && shots[s.id].src) return shots[s.id].src;
+    return '';
+  }
+  function normalizeShots(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return cloneJson(defaultShots);
+    const out = arr.filter(s => s && typeof s === 'object').map((s, idx) => ({
+      id: String(s.id || `shot-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || `shot-${idx + 1}`,
+      label: String(s.label ?? `Скрин ${idx + 1}`).slice(0, 32),
+      alt: String(s.alt ?? s.label ?? 'Скриншот GTarkov').slice(0, 120),
+      cap: String(s.cap ?? '').slice(0, 320),
+      src: String(s.src ?? '').trim()
+    }));
+    out.forEach(s => {
+      if (s.src && !/^(\.\/shots\/|https?:\/\/|data:image\/)/.test(s.src)) s.src = '';
+    });
+    return out.length ? out : cloneJson(defaultShots);
+  }
+  const shotTabsEl = document.getElementById('shot-tabs');
+  function renderShotsUI() {
+    if (!liveShots.length) liveShots = cloneJson(defaultShots);
+    if (!liveShots.some(s => s.id === activeShotId)) activeShotId = liveShots[0].id;
+    const activeIdx = liveShots.findIndex(s => s.id === activeShotId);
+    const cur = liveShots[activeIdx];
+    if (shotTabsEl) {
+      shotTabsEl.textContent = '';
+      liveShots.forEach(s => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tab-btn' + (s.id === activeShotId ? ' active' : '');
+        b.dataset.shot = s.id;
+        b.textContent = s.label + (pendingShotFiles[s.id] ? ' ●' : '');
+        b.addEventListener('click', () => selectShot(s.id));
+        shotTabsEl.appendChild(b);
+      });
+    }
+    shotImg.src = resolveShotSrc(cur);
+    shotImg.alt = cur.alt || cur.label || 'GTarkov';
+    shotCap.dataset.edit = 'shot_cap_' + cur.id;
+    shotCap.textContent = cur.cap || '';
+    shotCap.classList.toggle('gt-dirty', dirtyKeys.has('shot_cap_' + cur.id) || !!pendingShotFiles[cur.id]);
+    const leftBtn = document.getElementById('gt-shot-left');
+    const rightBtn = document.getElementById('gt-shot-right');
+    const delBtn = document.getElementById('gt-shot-del');
+    const pendEl = document.getElementById('gt-shot-pending');
+    if (leftBtn) leftBtn.disabled = activeIdx <= 0;
+    if (rightBtn) rightBtn.disabled = activeIdx >= liveShots.length - 1;
+    if (delBtn) delBtn.disabled = liveShots.length <= 1;
+    if (pendEl) {
+      const pCount = Object.keys(pendingShotFiles).length;
+      if (pCount > 0) {
+        pendEl.style.display = 'inline-block';
+        pendEl.textContent = `Новых фото к сохранению: ${pCount}`;
+      } else {
+        pendEl.style.display = 'none';
+      }
+    }
+  }
+  function selectShot(id) {
+    if (!liveShots.some(s => s.id === id)) return;
+    activeShotId = id;
+    renderShotsUI();
+  }
+  window.__gtSelectShot = selectShot;
 
   function syncNavCustomLinks() {
     if (!navLinksEl) return;
@@ -1752,13 +1929,26 @@
         baselineSections = normalizeSections(data[SECTIONS_KEY]);
         liveSections = cloneJson(baselineSections);
       }
+      if (Object.prototype.hasOwnProperty.call(data, SHOTS_KEY)) {
+        baselineShots = normalizeShots(data[SHOTS_KEY]);
+        liveShots = cloneJson(baselineShots);
+      } else {
+        baselineShots = cloneJson(defaultShots);
+        baselineShots.forEach(s => {
+          const ck = 'shot_cap_' + s.id;
+          if (Object.prototype.hasOwnProperty.call(data, ck) && data[ck]) s.cap = String(data[ck]);
+        });
+        liveShots = cloneJson(baselineShots);
+      }
       const textOnly = Object.assign({}, data);
       delete textOnly[SECTIONS_KEY];
+      delete textOnly[SHOTS_KEY];
       baselineContent = Object.assign({}, baselineContent, textOnly);
       liveContent = Object.assign({}, baselineContent);
       if (!editMode) {
         applyAllContent(liveContent);
         renderCustomSections();
+        renderShotsUI();
       }
     })
     .catch(() => {});
@@ -1784,15 +1974,17 @@
   }
 
   function hasUnsaved() {
-    return dirtyKeys.size > 0 || isSectionsDirty();
+    return dirtyKeys.size > 0 || isSectionsDirty() || isShotsDirty();
   }
 
   function updateToolbar() {
     const cnt = dirtyKeys.size;
     const secMod = isSectionsDirty();
+    const shotMod = isShotsDirty();
     const parts = [];
     if (cnt > 0) parts.push(`полей: ${cnt}`);
-    if (secMod) parts.push('разделы изменены');
+    if (shotMod) parts.push('скриншоты');
+    if (secMod) parts.push('разделы');
     document.getElementById('gt-eb-count').textContent = parts.length === 0
       ? 'Кликните по тексту или нажмите «+ Раздел»'
       : 'Изменено — ' + parts.join(', ');
@@ -1844,6 +2036,7 @@
       }
     });
     renderCustomSections();
+    renderShotsUI();
     if (on) {
       updateToolbar();
       showToast('Редактор включён: правьте текст или жмите «+ Раздел».');
@@ -1888,6 +2081,11 @@
     const k = el.dataset.edit;
     const val = readElValue(el);
     liveContent[k] = val;
+    if (k.startsWith('shot_cap_')) {
+      const sid = k.slice(9);
+      const sObj = liveShots.find(x => x.id === sid);
+      if (sObj) sObj.cap = val;
+    }
     if (val !== (baselineContent[k] ?? '')) {
       dirtyKeys.add(k);
       el.classList.add('gt-dirty');
@@ -1974,10 +2172,221 @@
     showToast('Раздел добавлен! Не забудьте нажать «✓ Сохранить».');
   });
 
+  // Screenshot Manager (#screens) — add, replace, reorder, delete, drag & drop
+  const shotModal = document.getElementById('gt-shot-modal');
+  const smTitle = document.getElementById('gt-shot-modal-title');
+  const smPreview = document.getElementById('gt-sm-preview');
+  const smEmpty = document.getElementById('gt-sm-empty');
+  const smFile = document.getElementById('gt-sm-file');
+  const smFileInfo = document.getElementById('gt-sm-file-info');
+  const smUrl = document.getElementById('gt-sm-url');
+  const smLabel = document.getElementById('gt-sm-label');
+  const smCap = document.getElementById('gt-sm-cap');
+  const smErr = document.getElementById('gt-sm-err');
+  const shotFrameEl = document.getElementById('shot-frame');
+
+  let smMode = 'edit';
+  let smStagedFile = null;
+
+  function setModalPreview(url) {
+    if (url) {
+      smPreview.src = url;
+      smPreview.style.display = 'block';
+      smEmpty.style.display = 'none';
+    } else {
+      smPreview.src = '';
+      smPreview.style.display = 'none';
+      smEmpty.style.display = 'block';
+    }
+  }
+
+  function processImageFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+        reject(new Error('Поддерживаются PNG, JPG, WebP и GIF.'));
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        reject(new Error('Файл слишком большой (макс. 15 МБ).'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Не удалось прочитать файл.'));
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        if (file.type === 'image/gif') {
+          const b64 = dataUrl.split(',')[1];
+          resolve({ b64, ext: 'gif', mime: 'image/gif', previewUrl: dataUrl, sizeKb: Math.round(file.size / 1024) });
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => reject(new Error('Файл не распознан как изображение.'));
+        img.onload = () => {
+          const maxW = 1920;
+          const scale = img.width > maxW ? (maxW / img.width) : 1;
+          const cw = Math.max(1, Math.round(img.width * scale));
+          const ch = Math.max(1, Math.round(img.height * scale));
+          const cvs = document.createElement('canvas');
+          cvs.width = cw; cvs.height = ch;
+          const c2 = cvs.getContext('2d');
+          c2.drawImage(img, 0, 0, cw, ch);
+          let outUrl = cvs.toDataURL('image/webp', 0.88);
+          let ext = 'webp', mime = 'image/webp';
+          if (!outUrl.startsWith('data:image/webp')) {
+            outUrl = cvs.toDataURL('image/jpeg', 0.9);
+            ext = 'jpg'; mime = 'image/jpeg';
+          }
+          const b64 = outUrl.split(',')[1];
+          const sizeKb = Math.round((b64.length * 0.75) / 1024);
+          resolve({ b64, ext, mime, previewUrl: outUrl, sizeKb, w: cw, h: ch });
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openShotModal(mode) {
+    smMode = mode;
+    smStagedFile = null;
+    smFile.value = '';
+    smErr.textContent = '';
+    smFileInfo.textContent = 'Большие картинки автоматически сжимаются до 1920px (WebP) для быстрой загрузки. GIF остаются без изменений.';
+    if (mode === 'add') {
+      smTitle.textContent = 'Новый скриншот';
+      smLabel.value = '';
+      smCap.value = '';
+      smUrl.value = '';
+      setModalPreview('');
+    } else {
+      const cur = liveShots.find(s => s.id === activeShotId);
+      if (!cur) return;
+      smTitle.textContent = `Изменить: ${cur.label}`;
+      smLabel.value = cur.label;
+      smCap.value = cur.cap;
+      smUrl.value = (cur.src && /^https?:\/\//.test(cur.src)) ? cur.src : '';
+      setModalPreview(resolveShotSrc(cur));
+    }
+    shotModal.classList.add('open');
+  }
+
+  smFile.addEventListener('change', async () => {
+    const f = smFile.files && smFile.files[0];
+    if (!f) return;
+    smErr.textContent = '';
+    smFileInfo.textContent = 'Обрабатываю изображение...';
+    try {
+      const res = await processImageFile(f);
+      smStagedFile = res;
+      smUrl.value = '';
+      setModalPreview(res.previewUrl);
+      smFileInfo.textContent = res.w
+        ? `Готово: ${res.w}×${res.h} ${res.ext.toUpperCase()} (~${res.sizeKb} КБ)`
+        : `Готово: ${res.ext.toUpperCase()} (~${res.sizeKb} КБ)`;
+    } catch (err) {
+      smErr.textContent = err.message || 'Ошибка файла.';
+      smFileInfo.textContent = '';
+    }
+  });
+
+  smUrl.addEventListener('input', () => {
+    const u = smUrl.value.trim();
+    if (/^https?:\/\//.test(u)) {
+      smStagedFile = null;
+      setModalPreview(u);
+    }
+  });
+
+  document.getElementById('gt-shot-add').addEventListener('click', () => openShotModal('add'));
+  document.getElementById('gt-shot-edit').addEventListener('click', () => openShotModal('edit'));
+  document.getElementById('gt-sm-cancel').addEventListener('click', () => shotModal.classList.remove('open'));
+
+  document.getElementById('gt-sm-apply').addEventListener('click', () => {
+    const lbl = smLabel.value.trim().slice(0, 32);
+    const cap = smCap.value.trim().slice(0, 320);
+    const url = smUrl.value.trim();
+    if (!lbl) { smErr.textContent = 'Укажите название вкладки.'; return; }
+    if (url && !/^https?:\/\//.test(url)) { smErr.textContent = 'Ссылка должна начинаться с https:// или http://'; return; }
+
+    if (smMode === 'add') {
+      if (!smStagedFile && !url) { smErr.textContent = 'Выберите картинку или укажите ссылку.'; return; }
+      const id = 'shot-' + Date.now().toString(36);
+      const item = { id, label: lbl, alt: lbl, cap, src: url || '' };
+      liveShots.push(item);
+      if (smStagedFile) pendingShotFiles[id] = smStagedFile;
+      liveContent['shot_cap_' + id] = cap;
+      activeShotId = id;
+    } else {
+      const cur = liveShots.find(s => s.id === activeShotId);
+      if (!cur) return;
+      cur.label = lbl;
+      cur.alt = lbl;
+      cur.cap = cap;
+      liveContent['shot_cap_' + cur.id] = cap;
+      if (smStagedFile) {
+        pendingShotFiles[cur.id] = smStagedFile;
+      } else if (url) {
+        delete pendingShotFiles[cur.id];
+        cur.src = url;
+      }
+    }
+    shotModal.classList.remove('open');
+    renderShotsUI();
+    updateToolbar();
+    showToast('Скриншот обновлён! Нажмите «✓ Сохранить», чтобы опубликовать.');
+  });
+
+  document.getElementById('gt-shot-left').addEventListener('click', () => {
+    const idx = liveShots.findIndex(s => s.id === activeShotId);
+    if (idx <= 0) return;
+    const t = liveShots[idx - 1]; liveShots[idx - 1] = liveShots[idx]; liveShots[idx] = t;
+    renderShotsUI(); updateToolbar();
+  });
+  document.getElementById('gt-shot-right').addEventListener('click', () => {
+    const idx = liveShots.findIndex(s => s.id === activeShotId);
+    if (idx < 0 || idx >= liveShots.length - 1) return;
+    const t = liveShots[idx + 1]; liveShots[idx + 1] = liveShots[idx]; liveShots[idx] = t;
+    renderShotsUI(); updateToolbar();
+  });
+  document.getElementById('gt-shot-del').addEventListener('click', () => {
+    if (liveShots.length <= 1) return;
+    const cur = liveShots.find(s => s.id === activeShotId);
+    if (!cur || !confirm(`Удалить скриншот «${cur.label}»?`)) return;
+    liveShots = liveShots.filter(s => s.id !== cur.id);
+    delete pendingShotFiles[cur.id];
+    activeShotId = liveShots[0].id;
+    renderShotsUI(); updateToolbar();
+  });
+
+  shotFrameEl.addEventListener('dragover', e => {
+    if (!editMode) return;
+    e.preventDefault();
+    shotFrameEl.classList.add('gt-drop-over');
+  });
+  shotFrameEl.addEventListener('dragleave', () => shotFrameEl.classList.remove('gt-drop-over'));
+  shotFrameEl.addEventListener('drop', async e => {
+    if (!editMode) return;
+    e.preventDefault();
+    shotFrameEl.classList.remove('gt-drop-over');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    try {
+      const res = await processImageFile(f);
+      pendingShotFiles[activeShotId] = res;
+      renderShotsUI();
+      updateToolbar();
+      showToast(`Картинка подгружена (~${res.sizeKb} КБ). Жмите «✓ Сохранить».`);
+    } catch (err) {
+      showToast(err.message || 'Ошибка файла.', true);
+    }
+  });
+
+
   function buildPayload() {
     const payload = {};
     Object.keys(liveContent).forEach(k => { payload[k] = liveContent[k]; });
     payload[SECTIONS_KEY] = cloneJson(liveSections);
+    payload[SHOTS_KEY] = cloneJson(liveShots);
     return payload;
   }
 
@@ -1985,10 +2394,13 @@
     if (!hasUnsaved()) return;
     liveContent = Object.assign({}, baselineContent);
     liveSections = cloneJson(baselineSections);
+    liveShots = cloneJson(baselineShots);
+    pendingShotFiles = {};
     dirtyKeys.clear();
     applyAllContent(liveContent);
     document.querySelectorAll('.gt-dirty').forEach(el => el.classList.remove('gt-dirty'));
     renderCustomSections();
+    renderShotsUI();
     updateToolbar();
     showToast('Несохранённые изменения отменены.');
   });
@@ -2030,6 +2442,36 @@
     const oldTxt = btn.textContent;
     btn.textContent = 'Сохраняю...';
     try {
+      const pendingIds = Object.keys(pendingShotFiles);
+      for (let pi = 0; pi < pendingIds.length; pi++) {
+        const sid = pendingIds[pi];
+        const pf = pendingShotFiles[sid];
+        const sObj = liveShots.find(x => x.id === sid);
+        if (!sObj) { delete pendingShotFiles[sid]; continue; }
+        btn.textContent = `Загружаю фото ${pi + 1}/${pendingIds.length}...`;
+        const fname = `${sid}-${Date.now().toString(36)}.${pf.ext}`;
+        const fpath = `${SHOTS_DIR}/${fname}`;
+        const upRes = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${fpath}`, {
+          method: 'PUT',
+          headers: {
+            Authorization: `token ${activeKey}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            message: `Site shot: upload ${fname}`,
+            content: pf.b64,
+            branch: 'main'
+          })
+        });
+        if (!upRes.ok) {
+          throw new Error(`Не удалось загрузить фото (${upRes.status}).`);
+        }
+        sObj.src = `./shots/${fname}`;
+        delete pendingShotFiles[sid];
+      }
+
+      btn.textContent = 'Сохраняю...';
       const getRes = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}?ref=main`, {
         headers: { Authorization: `token ${activeKey}`, Accept: 'application/vnd.github+json' },
         cache: 'no-store'
@@ -2065,11 +2507,13 @@
       fileSha = saved.content && saved.content.sha ? saved.content.sha : fileSha;
       baselineContent = Object.assign({}, liveContent);
       baselineSections = cloneJson(liveSections);
+      baselineShots = cloneJson(liveShots);
       dirtyKeys.clear();
       document.querySelectorAll('.gt-dirty, .gt-sec-dirty').forEach(el => {
         el.classList.remove('gt-dirty');
         el.classList.remove('gt-sec-dirty');
       });
+      renderShotsUI();
       updateToolbar();
       showToast('Сохранено! Сайт обновится через ~1 мин.', false, saved.commit && saved.commit.html_url, 'Изменения');
     } catch (err) {
