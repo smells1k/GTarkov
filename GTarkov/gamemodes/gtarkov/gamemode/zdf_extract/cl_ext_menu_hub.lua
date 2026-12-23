@@ -1136,25 +1136,29 @@ local function createHubPanel()
         surface.SetDrawColor(68, 74, 62, 225)
         surface.DrawOutlinedRect(0, 0, w, h, 1)
 
-        -- Превью выбранной карты
-        local pvH = math.Clamp(math.floor(h * 0.34), 110, 210)
-        local thumb = E.GetMapThumb and E.GetMapThumb(sel) or nil
-        if thumb then
-            surface.SetDrawColor(255, 255, 255, 235)
-            surface.SetMaterial(thumb)
-            surface.DrawTexturedRect(12, 12, w - 24, pvH)
-        else
-            surface.SetDrawColor(18, 22, 18, 255)
-            surface.DrawRect(12, 12, w - 24, pvH)
-            surface.SetDrawColor(46, 54, 44, 180)
-            local cx, cy = 12 + (w - 24) * 0.5, 12 + pvH * 0.5
-            surface.DrawLine(cx - 28, cy, cx + 28, cy)
-            surface.DrawLine(cx, cy - 28, cx, cy + 28)
-            surface.DrawOutlinedRect(cx - 22, cy - 22, 44, 44, 1)
-            draw.SimpleText("НЕТ ПРЕВЬЮ", "ZDFHub.Micro", cx, cy + 36, Color(120, 128, 116), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        -- Превью выбранной карты (cover без растягивания)
+        local pvW = w - 24
+        local pvH = math.Clamp(math.floor(math.min(h * 0.36, pvW * 0.72)), 110, 230)
+        local drewThumb = E.DrawMapThumb and E.DrawMapThumb(sel, 12, 12, pvW, pvH, 235) or false
+        if not drewThumb then
+            local thumb = E.GetMapThumb and E.GetMapThumb(sel) or nil
+            if thumb then
+                surface.SetDrawColor(255, 255, 255, 235)
+                surface.SetMaterial(thumb)
+                surface.DrawTexturedRect(12, 12, pvW, pvH)
+            else
+                surface.SetDrawColor(18, 22, 18, 255)
+                surface.DrawRect(12, 12, pvW, pvH)
+                surface.SetDrawColor(46, 54, 44, 180)
+                local cx, cy = 12 + pvW * 0.5, 12 + pvH * 0.5
+                surface.DrawLine(cx - 28, cy, cx + 28, cy)
+                surface.DrawLine(cx, cy - 28, cx, cy + 28)
+                surface.DrawOutlinedRect(cx - 22, cy - 22, 44, 44, 1)
+                draw.SimpleText("НЕТ ПРЕВЬЮ", "ZDFHub.Micro", cx, cy + 36, Color(120, 128, 116), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
         end
         surface.SetDrawColor(68, 74, 62, 220)
-        surface.DrawOutlinedRect(12, 12, w - 24, pvH, 1)
+        surface.DrawOutlinedRect(12, 12, pvW, pvH, 1)
 
         local y = 26 + pvH
         draw.SimpleText(string.upper(sel), "ZDFHub.ModalTitle", 16, y, Color(238, 234, 218), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
@@ -1270,7 +1274,7 @@ local function createHubPanel()
         local gap = 10
         local cols = (cw >= 640) and 3 or ((cw >= 400) and 2 or 1)
         local cardW = math.floor((cw - gap * (cols - 1)) / cols)
-        local thumbH = math.floor(cardW * 0.56)
+        local thumbH = math.floor(cardW * 0.68)
         local cardH = thumbH + 46
 
         if #filtered == 0 then
@@ -1303,19 +1307,22 @@ local function createHubPanel()
                 surface.SetDrawColor(sel and Color(40, 38, 28, 246) or (hov and Color(28, 32, 26, 242) or Color(16, 18, 16, 232)))
                 surface.DrawRect(0, 0, w, h)
 
-                local thumb = E.GetMapThumb and E.GetMapThumb(m) or nil
-                if thumb then
-                    surface.SetDrawColor(255, 255, 255, sel and 255 or (hov and 240 or 205))
-                    surface.SetMaterial(thumb)
-                    surface.DrawTexturedRect(2, 2, w - 4, thumbH)
-                else
-                    surface.SetDrawColor(20, 24, 20, 255)
-                    surface.DrawRect(2, 2, w - 4, thumbH)
-                    local cx, cy = w * 0.5, 2 + thumbH * 0.5
-                    surface.SetDrawColor(48, 56, 46, 190)
-                    surface.DrawLine(cx - 18, cy, cx + 18, cy)
-                    surface.DrawLine(cx, cy - 18, cx, cy + 18)
-                    surface.DrawOutlinedRect(cx - 14, cy - 14, 28, 28, 1)
+                local drewThumb = E.DrawMapThumb and E.DrawMapThumb(m, 2, 2, w - 4, thumbH, sel and 255 or (hov and 240 or 205)) or false
+                if not drewThumb then
+                    local thumb = E.GetMapThumb and E.GetMapThumb(m) or nil
+                    if thumb then
+                        surface.SetDrawColor(255, 255, 255, sel and 255 or (hov and 240 or 205))
+                        surface.SetMaterial(thumb)
+                        surface.DrawTexturedRect(2, 2, w - 4, thumbH)
+                    else
+                        surface.SetDrawColor(20, 24, 20, 255)
+                        surface.DrawRect(2, 2, w - 4, thumbH)
+                        local cx, cy = w * 0.5, 2 + thumbH * 0.5
+                        surface.SetDrawColor(48, 56, 46, 190)
+                        surface.DrawLine(cx - 18, cy, cx + 18, cy)
+                        surface.DrawLine(cx, cy - 18, cx, cy + 18)
+                        surface.DrawOutlinedRect(cx - 14, cy - 14, 28, 28, 1)
+                    end
                 end
 
                 local badgeTxt = isCur and "ТЕКУЩАЯ" or (isBunk and "БУНКЕР" or "РЕЙД")
