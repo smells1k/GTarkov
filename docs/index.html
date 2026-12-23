@@ -599,6 +599,24 @@
     border: 1px solid var(--line);
     padding: 10px 12px;
   }
+  .stage-bar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px;
+  }
+  .stage-card {
+    padding: 16px 20px; border: 1px solid var(--border); background: rgba(14, 17, 14, 0.88);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .stage-card.active-stage {
+    border-color: rgba(196, 102, 34, 0.72);
+    background: linear-gradient(90deg, rgba(196, 102, 34, 0.14), rgba(14, 17, 14, 0.90));
+  }
+  .stage-tag {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+  }
+  .stage-card.active-stage .stage-tag { color: #f0a464; }
+  .stage-card h4 { font-size: 16px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text); margin: 0; }
+  .stage-card p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  @media (max-width: 820px) { .stage-bar { grid-template-columns: 1fr; } }
   .cmd-row .desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
   .copy-btn {
     appearance: none;
@@ -702,6 +720,7 @@
       <a href="#install">Установка</a>
       <a href="#addons">Аддоны</a>
       <a href="#controls">Команды</a>
+      <a href="#roadmap">Планы</a>
       <a class="nav-cta" href="https://github.com/smells1k/GTarkov/releases/latest" target="_blank" rel="noopener">Скачать</a>
     </nav>
   </div>
@@ -941,6 +960,72 @@
           <div><code>zdf_menu_fx 0</code><div class="desc">Выключить дым и пыль в главном меню</div></div>
           <button class="copy-btn" data-copy="zdf_menu_fx 0">Копировать</button>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROADMAP / MULTIPLAYER -->
+  <section class="block" id="roadmap">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">// 06 • ПЛАНЫ РАЗВИТИЯ</div>
+        <h2 class="sec-title">Поддержка мультиплеера</h2>
+      </div>
+      <p class="sec-note">Архитектура закладывается под совместную игру, но сейчас фокус — полностью отполировать саму вылазку.</p>
+    </div>
+
+    <div class="warn-box">
+      <div style="width:22px;height:22px;border:1.5px solid #e09a58;color:#f0b27a;font-family:var(--mono);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;">!</div>
+      <div>
+        <strong>Важно — текущий статус:</strong> прямо сейчас мультиплеер <strong>не разрабатывается</strong>.
+        Сначала мы доводим до идеала саму вылазку (соло-ядро, AI зомби, баланс лута, точки эвакуации, медицину,
+        экономику и стабильность интерфейса). Полноценный переход к МП начнётся следующим этапом.
+      </div>
+    </div>
+
+    <div class="feat-grid">
+      <div class="eft-card feat">
+        <div class="feat-num">MP // 01</div>
+        <h3>Отряды и кооператив</h3>
+        <p>Совместная высадка группой из меню, отображение союзников и их состояния (жив / ранен / вышел), общий таймер рейда, выбор точек спавна и отключаемый урон по своим через <code>gtarkov_set</code>.</p>
+      </div>
+      <div class="eft-card feat">
+        <div class="feat-num">MP // 02</div>
+        <h3>Единый лут и контейнеры</h3>
+        <p>Серверная синхронизация всех ящиков, трупов и сброшенных сумок: забранный одним игроком предмет мгновенно пропадает у остальных, с блокировкой одновременного взятия и защитой от дюпов.</p>
+      </div>
+      <div class="eft-card feat">
+        <div class="feat-num">MP // 03</div>
+        <h3>Раздельные схроны и HP</h3>
+        <p>Независимые профили по <code>SteamID64</code>: свой схрон, деньги, торговцы и точное сохранение HP/травм/еды после выхода. Отключение одного игрока не сбрасывает рейд остальным.</p>
+      </div>
+      <div class="eft-card feat">
+        <div class="feat-num">MP // 04</div>
+        <h3>Режимы PvE / PvP / отряды</h3>
+        <p>Гибкие правила в <code>gtarkov_set</code>: чистый кооп против зомби, открытый PvP с лутом поверженных игроков или командные рейды. Индивидуальная статистика, киллфид и итоги вылазки для каждого.</p>
+      </div>
+      <div class="eft-card feat">
+        <div class="feat-num">MP // 05</div>
+        <h3>Барахолка между игроками</h3>
+        <p>Живой рынок поверх текущих NPC-лотов: выставление своих предметов по свободной цене, покупка лотов других игроков и прямой обмен снаряжением в хабе с серверными проверками.</p>
+      </div>
+      <div class="eft-card feat">
+        <div class="feat-num">MP // 06</div>
+        <h3>Оптимизация сети и выделенный сервер</h3>
+        <p>Передача только дельт инвентаря вместо полных таблиц, строгая серверная валидация перемещений, зарядки магазинов и сделок, плюс корректная работа на выделенных серверах (dedicated server).</p>
+      </div>
+    </div>
+
+    <div class="stage-bar">
+      <div class="stage-card active-stage">
+        <div class="stage-tag">● Этап 1 • Сейчас в работе</div>
+        <h4>Доводка самой вылазки (соло-ядро)</h4>
+        <p>Поведение и спавн зомби, баланс лута и экономики, надёжность точек эвакуации, медицина по конечностям, инвентарь/магазины, исправление багов и полировка интерфейса <code>gtarkov_set</code>.</p>
+      </div>
+      <div class="stage-card">
+        <div class="stage-tag">○ Этап 2 • После вылазки</div>
+        <h4>Полноценный мультиплеер</h4>
+        <p>Отряды, серверная синхронизация контейнеров и лута, режимы PvE/PvP, барахолка игроков, анти-дюп проверки и дельта-оптимизация трафика для стабильных рейдов на сервере.</p>
       </div>
     </div>
   </section>
