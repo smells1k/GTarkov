@@ -603,7 +603,7 @@
     display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px;
   }
   .stage-card {
-    padding: 16px 20px; border: 1px solid var(--border); background: rgba(14, 17, 14, 0.88);
+    padding: 16px 20px; border: 1px solid var(--line); background: rgba(14, 17, 14, 0.88);
     display: flex; flex-direction: column; gap: 6px;
   }
   .stage-card.active-stage {
@@ -611,7 +611,7 @@
     background: linear-gradient(90deg, rgba(196, 102, 34, 0.14), rgba(14, 17, 14, 0.90));
   }
   .stage-tag {
-    font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
   }
   .stage-card.active-stage .stage-tag { color: #f0a464; }
   .stage-card h4 { font-size: 16px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text); margin: 0; }
@@ -705,6 +705,92 @@
     .feat-grid, .steps, .addon-grid { grid-template-columns: 1fr; }
     .dev-banner { flex-direction: column; align-items: flex-start; gap: 8px; }
   }
+
+  /* Visual Editor (#admin / Ctrl+Shift+E) — invisible to regular visitors */
+  body.gt-editing { padding-top: 56px; }
+  body.gt-editing header.nav { top: 56px; }
+  body.gt-editing [data-edit] {
+    outline: 1px dashed rgba(232, 142, 66, 0.55);
+    outline-offset: 3px;
+    border-radius: 2px;
+    cursor: text !important;
+    transition: outline-color 0.12s ease, background-color 0.12s ease;
+  }
+  body.gt-editing [data-edit]:hover {
+    outline: 1px solid rgba(232, 208, 154, 0.9);
+    background-color: rgba(196, 102, 34, 0.10);
+  }
+  body.gt-editing [data-edit]:focus {
+    outline: 2px solid var(--amber-hi);
+    background-color: rgba(24, 28, 22, 0.92);
+    color: #fff;
+  }
+  body.gt-editing [data-edit].gt-dirty {
+    outline: 1.5px solid var(--green);
+    background-color: rgba(118, 196, 132, 0.10);
+  }
+  #gt-editor-bar {
+    display: none; position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 9990;
+    background: rgba(12, 15, 12, 0.97); border-bottom: 2px solid var(--amber);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.65);
+    padding: 0 18px; align-items: center; justify-content: space-between; gap: 12px;
+    font-family: var(--font-body);
+  }
+  body.gt-editing #gt-editor-bar { display: flex; }
+  .gt-eb-group { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .gt-eb-badge {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em;
+    color: #120e0a; background: var(--amber-hi); padding: 4px 9px; font-weight: 700; white-space: nowrap;
+  }
+  .gt-eb-count {
+    font-family: var(--font-mono); font-size: 12px; color: var(--sand); white-space: nowrap;
+  }
+  .gt-eb-btn {
+    border: 1px solid var(--line-hi); background: #1a1f1a; color: var(--text);
+    padding: 6px 11px; font-size: 12.5px; cursor: pointer; font-family: var(--font-body);
+    white-space: nowrap; transition: background 0.12s, border-color 0.12s;
+  }
+  .gt-eb-btn:hover { background: #262c25; border-color: var(--gold); }
+  .gt-eb-btn:disabled { opacity: 0.45; cursor: default; }
+  .gt-eb-save {
+    background: var(--green-dk); border-color: var(--green); color: #d8f5dd; font-weight: 600;
+  }
+  .gt-eb-save:hover:not(:disabled) { background: #2e5d36; }
+  .gt-eb-danger { border-color: #7c3b33; color: #f0aba3; }
+  .gt-eb-danger:hover { background: #3b1c19; border-color: #d96b5f; }
+  #gt-auth-modal {
+    display: none; position: fixed; inset: 0; z-index: 9995;
+    background: rgba(4, 6, 5, 0.84); align-items: center; justify-content: center; padding: 20px;
+  }
+  #gt-auth-modal.open { display: flex; }
+  .gt-modal-box {
+    width: 100%; max-width: 470px; background: #111511; border: 1px solid var(--line-hi);
+    border-top: 3px solid var(--amber); padding: 24px; box-shadow: 0 18px 60px rgba(0,0,0,0.8);
+  }
+  .gt-modal-box h3 { font-family: var(--font-display); font-size: 20px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px; color: var(--sand-hi); }
+  .gt-modal-box p { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin-bottom: 12px; }
+  .gt-modal-box input[type="password"] {
+    width: 100%; padding: 10px 12px; background: #0a0c0a; border: 1px solid var(--line-hi);
+    color: var(--text); font-family: var(--font-mono); font-size: 13px; margin-bottom: 10px;
+  }
+  .gt-modal-box input[type="password"]:focus { outline: none; border-color: var(--amber-hi); }
+  .gt-modal-err { color: #f28b82; font-size: 12.5px; min-height: 18px; margin-bottom: 8px; }
+  .gt-modal-hint { font-size: 12px; color: var(--dim); line-height: 1.45; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .gt-modal-hint code { font-family: var(--font-mono); color: var(--gold); background: rgba(200,174,120,0.08); padding: 1px 4px; }
+  #gt-toast {
+    position: fixed; bottom: 22px; right: 22px; z-index: 9999; max-width: 420px;
+    background: #141914; border: 1px solid var(--gold); border-left: 4px solid var(--green);
+    color: var(--text); padding: 12px 16px; font-size: 13.5px; display: none;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.7);
+  }
+  #gt-toast.err { border-left-color: #d96b5f; border-color: #d96b5f; }
+  #gt-toast.show { display: block; }
+  #gt-toast a { color: var(--gold-hi); }
+  @media (max-width: 820px) {
+    body.gt-editing { padding-top: 86px; }
+    body.gt-editing header.nav { top: 86px; }
+    #gt-editor-bar { height: auto; min-height: 56px; padding: 8px 12px; flex-wrap: wrap; }
+  }
 </style>
 </head>
 <body>
@@ -736,12 +822,12 @@
     <div class="dev-banner">
       <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD+ElEQVR42t1XzYscRRT//V5Nz85MdqbbUYwsiAiaHAyICgEJmniJB68S/DgknrwpSQzIQiAIQgIK4l8QLwru1VMQPeSmECOIqHElIBpY4uz2zM5mZrqrnoepXnp7e2ZnwwaDBQ/6o1697997BfzHizPukbs83wFQ3M+LO/0LwzAE8Mxdnv9DHMexfy71RGUKswCwAD4xxpxU3Z0nScJa+xmAUwCMP2tmDwgA12w2DxpjfvQHML+/yKjbXxWAVdUjcRxf8yyuTNBExYwxn5Kc8+/G7xcAkjqVxFPqVPL/MoU978deGc7qAQPAhmF4TES+VVXrv+XcC8xXBfTcqsD6yKEkSpakcc6diON4qSwUkxRAGIbfiMgLquqybySQWEVUN/jy1ALC2tiB8cDhxOW/sXbHIjDMK+JIiqreWFtbOwQgzYWnNAQGgI2i6E0ReTEvvOiBqG7QbowpqptNbxRDrKqW5JNRFJ3zOSCTcoBesyqARR2n/cQyTZ0isWNK3dQKEW/ImUaj8YiXIWUKCAAXRdE5kgfLtC3GjvS0M9YoyXYQBBf9uSwqQACu1Wq1AZzx1sseAp6oqiP5WhiGz+WNk5wiSvIsyXZRyz1CXC0ry6xubbPZPEDyPR8vuQewb1TVisjRMAxf9eVY2QQPEblAsjoNNPbCE6qqJC+12+0WACc5gY/uqs/qVtpN81PVh4bDYQ2AZq62AN5V1WGuHKeesq/KLTSjyxzHa7Hf768AMCzA72UROVkGv5tdRoGKIZ5emMNchSCBYaq4/tcAqZsauyyxf/Oo6AAo8+XYaDQerlarPwMIi92vuDZGDqOBAxQwNUFrTnYafSxJY619udvtXsmMNrn2KUmS9Gq12jrJV6YBkeo4fd84HOH4U/P4458EGyOHiuFU4aq6FMfxxXxTYhHcAEgURT8BOFCETQAQAusjxfnjD+L0sQdAAl//uoG3Pr8Fqx5Qts8GDoC11h7q9Xq/52cDKWwkgNQ59w7JbclIAiOr2N80eP3ZJlbWLW52Uhx9oo7Dj9XQH7mypuS89R/1er0bGeRP6oYWgOl2u1dUdYnklv6tCgRCdPoW3/85wP5mBQuhwc1Oil9WEtQqLFrvPAwvG2MuFYVjQqYTAIIguE7ybc+0mZAkYB1wdfkO9lWJW90U7391G8u3E9QDFocS6404vbq6+p2X52aZCbOy/FBEFotlmQ0mg2QsLTBEPWARkLJp6Gocxy/lPDzTUEoAbLfb8865awAeL1YFfUJqDhlLhlKnqs/7oVR2M5QqAOl0Ol0AH4iIkKyQlIxAigNFPeX/kTQiUlHVL7xwUyZ8lqtZVpZHVNXci4vJfX0126la/h+X038BPqS78uGrz1sAAAAASUVORK5CYII=" alt="!">
       <div>
-        <div class="t1">Внимание! Проект GTarkov всё ещё находится в разработке.</div>
-        <div class="t2">Часть механик, баланса и интерфейса дорабатывается. Возможны баги — спасибо за тестирование!</div>
+        <div class="t1" data-edit="hero_banner_title" data-edit-mode="text">Внимание! Проект GTarkov всё ещё находится в разработке.</div>
+        <div class="t2" data-edit="hero_banner_sub" data-edit-mode="text">Часть механик, баланса и интерфейса дорабатывается. Возможны баги — спасибо за тестирование!</div>
       </div>
     </div>
 
-    <p class="hero-lead">
+    <p class="hero-lead" data-edit="hero_lead">
       Хардкорный режим в стиле <strong>Escape from Tarkov</strong> для Garry's Mod:
       анимированное меню поверх живой карты, сеточный инвентарь, схрон, торговля, барахолка,
       медицина по конечностям и&nbsp;3D&#8209;лут.
@@ -757,10 +843,10 @@
     </div>
 
     <div class="stats">
-      <div class="stat"><b>576</b><span>VMT / VTF моделей</span></div>
-      <div class="stat"><b>11</b><span>треков Geneburn OST</span></div>
-      <div class="stat"><b>440 HP</b><span>урон по зонам</span></div>
-      <div class="stat"><b>PC + PE</b><span>GMod &amp; GDroid</span></div>
+      <div class="stat"><b data-edit="stat_1_val" data-edit-mode="text">576</b><span data-edit="stat_1_lbl" data-edit-mode="text">VMT / VTF моделей</span></div>
+      <div class="stat"><b data-edit="stat_2_val" data-edit-mode="text">11</b><span data-edit="stat_2_lbl" data-edit-mode="text">треков Geneburn OST</span></div>
+      <div class="stat"><b data-edit="stat_3_val" data-edit-mode="text">440 HP</b><span data-edit="stat_3_lbl" data-edit-mode="text">урон по зонам</span></div>
+      <div class="stat"><b data-edit="stat_4_val" data-edit-mode="text">PC + PE</b><span data-edit="stat_4_lbl" data-edit-mode="text">GMod &amp; GDroid</span></div>
     </div>
   </section>
 
@@ -768,42 +854,42 @@
   <section class="block" id="features">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker">// 01 • ВОЗМОЖНОСТИ РЕЖИМА</div>
-        <h2 class="sec-title">Что внутри GTarkov</h2>
+        <div class="sec-kicker" data-edit="sec1_kicker" data-edit-mode="text">// 01 • ВОЗМОЖНОСТИ РЕЖИМА</div>
+        <h2 class="sec-title" data-edit="sec1_title" data-edit-mode="text">Что внутри GTarkov</h2>
       </div>
-      <p class="sec-note">Актуальная сборка <code>BUILD 2026-12-23-GTARKOV-HUB-V3</code>. Подключается поверх аддонов Workshop и аккуратно работает в фолбэке, если опциональный аддон не установлен.</p>
+      <p class="sec-note" data-edit="sec1_note">Актуальная сборка <code>BUILD 2026-12-23-GTARKOV-HUB-V3</code>. Подключается поверх аддонов Workshop и аккуратно работает в фолбэке, если опциональный аддон не установлен.</p>
     </div>
 
     <div class="feat-grid">
       <article class="eft-card feat">
         <div class="feat-idx"><span>MOD-01</span><span class="feat-tag">Новое</span></div>
-        <h3>Анимированное меню EFT</h3>
-        <p>Живая панорама текущей карты с дыханием камеры, параллаксом от мыши, <code>pp/blurscreen</code> DOF, дрейфующим дымом, пылью и единым нижним баром <code>38px</code>.</p>
+        <h3 data-edit="feat_1_title" data-edit-mode="text">Анимированное меню EFT</h3>
+        <p data-edit="feat_1_desc">Живая панорама текущей карты с дыханием камеры, параллаксом от мыши, <code>pp/blurscreen</code> DOF, дрейфующим дымом, пылью и единым нижним баром <code>38px</code>.</p>
       </article>
       <article class="eft-card feat">
         <div class="feat-idx"><span>MOD-02</span><span class="feat-tag">Интеграция</span></div>
-        <h3>Схрон, торговля и барахолка</h3>
-        <p>Полноэкранный сеточный инвентарь, кейсы, разгрузки, рюкзаки, продажа и барахолка. Нижний бар остаётся видимым для мгновенного переключения вкладок.</p>
+        <h3 data-edit="feat_2_title" data-edit-mode="text">Схрон, торговля и барахолка</h3>
+        <p data-edit="feat_2_desc">Полноэкранный сеточный инвентарь, кейсы, разгрузки, рюкзаки, продажа и барахолка. Нижний бар остаётся видимым для мгновенного переключения вкладок.</p>
       </article>
       <article class="eft-card feat">
         <div class="feat-idx"><span>MOD-03</span><span class="feat-tag">Новое</span></div>
-        <h3>Выбор локации в меню</h3>
-        <p>Вкладка «В РЕЙД» открывает встроенный экран выбора карт с поиском, фильтрами <code>ВСЕ / БУНКЕР / РЕЙД</code>, превью, сводкой правил и мгновенной высадкой.</p>
+        <h3 data-edit="feat_3_title" data-edit-mode="text">Выбор локации в меню</h3>
+        <p data-edit="feat_3_desc">Вкладка «В РЕЙД» открывает встроенный экран выбора карт с поиском, фильтрами <code>ВСЕ / БУНКЕР / РЕЙД</code>, превью, сводкой правил и мгновенной высадкой.</p>
       </article>
       <article class="eft-card feat">
         <div class="feat-idx"><span>MOD-04</span><span class="feat-tag">Оружие</span></div>
-        <h3>ARC9 / EFT и магазины</h3>
-        <p>Реалистичная зарядка магазинов, досылание патрона <code>+1</code> в патронник, быстрый сброс <code>R+R</code>, раздельная инспекция магазина/патронника и обвесы.</p>
+        <h3 data-edit="feat_4_title" data-edit-mode="text">ARC9 / EFT и магазины</h3>
+        <p data-edit="feat_4_desc">Реалистичная зарядка магазинов, досылание патрона <code>+1</code> в патронник, быстрый сброс <code>R+R</code>, раздельная инспекция магазина/патронника и обвесы.</p>
       </article>
       <article class="eft-card feat">
         <div class="feat-idx"><span>MOD-05</span><span class="feat-tag">Медицина</span></div>
-        <h3>Здоровье по конечностям</h3>
-        <p>Вкладка «ЗДОРОВЬЕ» в духе EFT Wiki с живым поиском и фильтрами медикаментов на каждую конечность. Поддержка Tarkov Health System (440 HP, переломы, кровотечения).</p>
+        <h3 data-edit="feat_5_title" data-edit-mode="text">Здоровье по конечностям</h3>
+        <p data-edit="feat_5_desc">Вкладка «ЗДОРОВЬЕ» в духе EFT Wiki с живым поиском и фильтрами медикаментов на каждую конечность. Поддержка Tarkov Health System (440 HP, переломы, кровотечения).</p>
       </article>
       <article class="eft-card feat">
         <div class="feat-idx"><span>MOD-06</span><span class="feat-tag">Атмосфера</span></div>
-        <h3>3D-лут и Geneburn OST</h3>
-        <p>33 закрытые коробки патронов, 33 одиночных патрона и 56/56 моделей лута (<code>576</code> пар <code>.vmt/.vtf</code>) + встроенный плеер на все 11 треков OST с мини-панелью в меню.</p>
+        <h3 data-edit="feat_6_title" data-edit-mode="text">3D-лут и Geneburn OST</h3>
+        <p data-edit="feat_6_desc">33 закрытые коробки патронов, 33 одиночных патрона и 56/56 моделей лута (<code>576</code> пар <code>.vmt/.vtf</code>) + встроенный плеер на все 11 треков OST с мини-панелью в меню.</p>
       </article>
     </div>
   </section>
@@ -812,8 +898,8 @@
   <section class="block" id="screens">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker">// 02 • ИНТЕРФЕЙС</div>
-        <h2 class="sec-title">Превью экранов</h2>
+        <div class="sec-kicker" data-edit="sec2_kicker" data-edit-mode="text">// 02 • ИНТЕРФЕЙС</div>
+        <h2 class="sec-title" data-edit="sec2_title" data-edit-mode="text">Превью экранов</h2>
       </div>
       <div class="tabs" role="tablist">
         <button class="tab-btn active" data-shot="menu">Главное меню</button>
@@ -824,7 +910,7 @@
     <div class="shot-frame" id="shot-frame" title="Кликните, чтобы открыть крупно">
       <img id="shot-img" src="data:image/webp;base64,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" alt="Главное меню GTarkov">
       <div class="shot-caption">
-        <span id="shot-cap">Главное меню V2: логотип GTARKOV, плашка разработки, 3 кнопки в центре, Geneburn мини-плеер и постоянный нижний бар.</span>
+        <span id="shot-cap" data-edit="shot_cap_menu" data-edit-mode="text">Главное меню V2: логотип GTARKOV, плашка разработки, 3 кнопки в центре, Geneburn мини-плеер и постоянный нижний бар.</span>
         <span style="font-family:var(--font-mono);font-size:11px;color:var(--gold)">КЛИК — УВЕЛИЧИТЬ</span>
       </div>
     </div>
@@ -834,8 +920,8 @@
   <section class="block" id="install">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker">// 03 • УСТАНОВКА</div>
-        <h2 class="sec-title">Как поставить режим</h2>
+        <div class="sec-kicker" data-edit="sec3_kicker" data-edit-mode="text">// 03 • УСТАНОВКА</div>
+        <h2 class="sec-title" data-edit="sec3_title" data-edit-mode="text">Как поставить режим</h2>
       </div>
       <div class="tabs" role="tablist">
         <button class="tab-btn active" data-plat="pc">ПК (Steam)</button>
@@ -844,23 +930,23 @@
     </div>
 
     <div class="steps" id="steps-pc">
-      <div class="eft-card step"><div class="step-num">1</div><div><h4>Подпишитесь на аддоны</h4><p>Установите обязательные паки ARC9 + EFT из списка ниже. Остальные дают расширенную медицину и еду.</p></div></div>
-      <div class="eft-card step"><div class="step-num">2</div><div><h4>Скачайте релиз</h4><p>Возьмите свежий <code>GTarkov.zip</code> из раздела Releases и распакуйте папку <code>GTarkov/</code> в <code>garrysmod/addons/</code>.</p></div></div>
-      <div class="eft-card step"><div class="step-num">3</div><div><h4>Перезапустите GMod</h4><p>Полный перезапуск нужен, чтобы подгрузились 18 текстур меню и обновился кэш <code>.vmt/.vtf</code> моделей лута.</p></div></div>
-      <div class="eft-card step"><div class="step-num">4</div><div><h4>Запустите режим</h4><p>Выберите <strong>GTarkov</strong> в меню режимов (или введите <code>gamemode gtarkov</code>). Для Tarkov Inventory оставьте <code>tarkov_inventory_enabled 0</code>.</p></div></div>
+      <div class="eft-card step"><div class="step-num">1</div><div><h4 data-edit="pc_step_1_title" data-edit-mode="text">Подпишитесь на аддоны</h4><p data-edit="pc_step_1_desc">Установите обязательные паки ARC9 + EFT из списка ниже. Остальные дают расширенную медицину и еду.</p></div></div>
+      <div class="eft-card step"><div class="step-num">2</div><div><h4 data-edit="pc_step_2_title" data-edit-mode="text">Скачайте релиз</h4><p data-edit="pc_step_2_desc">Возьмите свежий <code>GTarkov.zip</code> из раздела Releases и распакуйте папку <code>GTarkov/</code> в <code>garrysmod/addons/</code>.</p></div></div>
+      <div class="eft-card step"><div class="step-num">3</div><div><h4 data-edit="pc_step_3_title" data-edit-mode="text">Перезапустите GMod</h4><p data-edit="pc_step_3_desc">Полный перезапуск нужен, чтобы подгрузились 18 текстур меню и обновился кэш <code>.vmt/.vtf</code> моделей лута.</p></div></div>
+      <div class="eft-card step"><div class="step-num">4</div><div><h4 data-edit="pc_step_4_title" data-edit-mode="text">Запустите режим</h4><p data-edit="pc_step_4_desc">Выберите <strong>GTarkov</strong> в меню режимов (или введите <code>gamemode gtarkov</code>). Для Tarkov Inventory оставьте <code>tarkov_inventory_enabled 0</code>.</p></div></div>
     </div>
 
     <div class="steps" id="steps-android" style="display:none;">
-      <div class="eft-card step"><div class="step-num">1</div><div><h4>Папка аддона</h4><p>Распакуйте папку <code>GTarkov/</code> в <code>/sdcard/srceng/garrysmod/addons/</code> (имя режима внутри уже в нижнем регистре <code>gtarkov</code>).</p></div></div>
-      <div class="eft-card step"><div class="step-num">2</div><div><h4>Аддоны Workshop</h4><p>Поставьте нужные аддоны через встроенный загрузчик Workshop в GDroid.</p></div></div>
-      <div class="eft-card step"><div class="step-num">3</div><div><h4>Перезапуск игры</h4><p>Полностью закройте и снова откройте GDroid, затем выберите режим <code>GTarkov</code>.</p></div></div>
-      <div class="eft-card step"><div class="step-num">4</div><div><h4>Важно про сеть</h4><p>Кроссплея между ПК и Android в GDroid сейчас нет — играйте на своей платформе.</p></div></div>
+      <div class="eft-card step"><div class="step-num">1</div><div><h4 data-edit="pe_step_1_title" data-edit-mode="text">Папка аддона</h4><p data-edit="pe_step_1_desc">Распакуйте папку <code>GTarkov/</code> в <code>/sdcard/srceng/garrysmod/addons/</code> (имя режима внутри уже в нижнем регистре <code>gtarkov</code>).</p></div></div>
+      <div class="eft-card step"><div class="step-num">2</div><div><h4 data-edit="pe_step_2_title" data-edit-mode="text">Аддоны Workshop</h4><p data-edit="pe_step_2_desc">Поставьте нужные аддоны через встроенный загрузчик Workshop в GDroid.</p></div></div>
+      <div class="eft-card step"><div class="step-num">3</div><div><h4 data-edit="pe_step_3_title" data-edit-mode="text">Перезапуск игры</h4><p data-edit="pe_step_3_desc">Полностью закройте и снова откройте GDroid, затем выберите режим <code>GTarkov</code>.</p></div></div>
+      <div class="eft-card step"><div class="step-num">4</div><div><h4 data-edit="pe_step_4_title" data-edit-mode="text">Важно про сеть</h4><p data-edit="pe_step_4_desc">Кроссплея между ПК и Android в GDroid сейчас нет — играйте на своей платформе.</p></div></div>
     </div>
 
     <details class="ost-box">
-      <summary>Музыка главного меню (11 треков Geneburn OST — уже в архиве)</summary>
+      <summary data-edit="ost_summary" data-edit-mode="text">Музыка главного меню (11 треков Geneburn OST — уже в архиве)</summary>
       <div class="ost-inner">
-        <p style="margin-top:12px;">
+        <p style="margin-top:12px;" data-edit="ost_desc">
           Все 11 треков в формате OGG Vorbis (~48.5 МБ) уже вшиты в релиз <code>GTarkov.zip</code>
           (<code>GTarkov/sound/zdf_eft/music/</code>) и играют в главном меню автоматически. Добавить свои треки можно туда же с командой <code>zdf_music_rescan</code>:
         </p>
@@ -885,35 +971,35 @@
   <section class="block" id="addons">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker">// 04 • STEAM WORKSHOP</div>
-        <h2 class="sec-title">Зависимости</h2>
+        <div class="sec-kicker" data-edit="sec4_kicker" data-edit-mode="text">// 04 • STEAM WORKSHOP</div>
+        <h2 class="sec-title" data-edit="sec4_title" data-edit-mode="text">Зависимости</h2>
       </div>
-      <p class="sec-note">Ставится поверх аддонов Steam Workshop — оружие, медицина и еда подключаются автоматически.</p>
+      <p class="sec-note" data-edit="sec4_note">Ставится поверх аддонов Steam Workshop — оружие, медицина и еда подключаются автоматически.</p>
     </div>
 
     <div class="addon-grid">
       <a class="eft-card addon-card" href="https://steamcommunity.com/sharedfiles/filedetails/?id=2910505837" target="_blank" rel="noopener">
-        <div><h4>ARC9 Weapon Base</h4><p>База оружия и обвесов</p></div>
+        <div><h4 data-edit="addon_1_title" data-edit-mode="text">ARC9 Weapon Base</h4><p data-edit="addon_1_desc">База оружия и обвесов</p></div>
         <span class="badge badge-req">Обязательно</span>
       </a>
       <a class="eft-card addon-card" href="https://steamcommunity.com/sharedfiles/filedetails/?id=2917343547" target="_blank" rel="noopener">
-        <div><h4>[ARC9] Escape from Tarkov SHARED</h4><p>Общие ресурсы и механики EFT-оружия</p></div>
+        <div><h4 data-edit="addon_2_title" data-edit-mode="text">[ARC9] Escape from Tarkov SHARED</h4><p data-edit="addon_2_desc">Общие ресурсы и механики EFT-оружия</p></div>
         <span class="badge badge-req">Обязательно</span>
       </a>
       <a class="eft-card addon-card" href="https://steamcommunity.com/sharedfiles/filedetails/?id=2952911209" target="_blank" rel="noopener">
-        <div><h4>Коллекция [ARC9] EFT Weapon Packs</h4><p>Паки стволов и магазинов Escape from Tarkov</p></div>
+        <div><h4 data-edit="addon_3_title" data-edit-mode="text">Коллекция [ARC9] EFT Weapon Packs</h4><p data-edit="addon_3_desc">Паки стволов и магазинов Escape from Tarkov</p></div>
         <span class="badge badge-req">Обязательно</span>
       </a>
       <a class="eft-card addon-card" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3821461534" target="_blank" rel="noopener">
-        <div><h4>Tarkov Health System</h4><p>440 HP по конечностям, переломы, кровотечения</p></div>
+        <div><h4 data-edit="addon_4_title" data-edit-mode="text">Tarkov Health System</h4><p data-edit="addon_4_desc">440 HP по конечностям, переломы, кровотечения</p></div>
         <span class="badge badge-opt">Опционально</span>
       </a>
       <a class="eft-card addon-card" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3857452012" target="_blank" rel="noopener">
-        <div><h4>Tarkov Consumables</h4><p>Медицина, еда и вода</p></div>
+        <div><h4 data-edit="addon_5_title" data-edit-mode="text">Tarkov Consumables</h4><p data-edit="addon_5_desc">Медицина, еда и вода</p></div>
         <span class="badge badge-opt">Опционально</span>
       </a>
       <a class="eft-card addon-card" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3857451387" target="_blank" rel="noopener">
-        <div><h4>Tarkov Inventory</h4><p>Только ассеты/раскладки (<code>tarkov_inventory_enabled 0</code>)</p></div>
+        <div><h4 data-edit="addon_6_title" data-edit-mode="text">Tarkov Inventory</h4><p data-edit="addon_6_desc">Только ассеты/раскладки (<code>tarkov_inventory_enabled 0</code>)</p></div>
         <span class="badge badge-opt">Опционально</span>
       </a>
     </div>
@@ -923,41 +1009,41 @@
   <section class="block" id="controls">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker">// 05 • УПРАВЛЕНИЕ И КОНСОЛЬ</div>
-        <h2 class="sec-title">Клавиши и команды</h2>
+        <div class="sec-kicker" data-edit="sec5_kicker" data-edit-mode="text">// 05 • УПРАВЛЕНИЕ И КОНСОЛЬ</div>
+        <h2 class="sec-title" data-edit="sec5_title" data-edit-mode="text">Клавиши и команды</h2>
       </div>
-      <p class="sec-note">Старые клавиши <code>F4</code> и <code>M</code> отключены — настройки рейда, меню и медицины открываются через <code>gtarkov_set</code>.</p>
+      <p class="sec-note" data-edit="sec5_note">Старые клавиши <code>F4</code> и <code>M</code> отключены — настройки рейда, меню и медицины открываются через <code>gtarkov_set</code>.</p>
     </div>
 
     <div class="split-2">
       <div>
-        <div class="key-row"><kbd>Tab / I / F2</kbd><span>Открыть инвентарь, схрон и торговцев</span></div>
-        <div class="key-row"><kbd>H</kbd><span>Вкладка «ЗДОРОВЬЕ» (внутри инвентаря)</span></div>
-        <div class="key-row"><kbd>R</kbd><span>Повернуть предмет при перетаскивании</span></div>
-        <div class="key-row"><kbd>R + R</kbd><span>Быстрый сброс магазина</span></div>
-        <div class="key-row"><kbd>N</kbd><span>ПНВ / тепловизор</span></div>
-        <div class="key-row"><kbd>X</kbd><span>Отмена зарядки магазина</span></div>
+        <div class="key-row"><kbd>Tab / I / F2</kbd><span data-edit="key_1_desc" data-edit-mode="text">Открыть инвентарь, схрон и торговцев</span></div>
+        <div class="key-row"><kbd>H</kbd><span data-edit="key_2_desc" data-edit-mode="text">Вкладка «ЗДОРОВЬЕ» (внутри инвентаря)</span></div>
+        <div class="key-row"><kbd>R</kbd><span data-edit="key_3_desc" data-edit-mode="text">Повернуть предмет при перетаскивании</span></div>
+        <div class="key-row"><kbd>R + R</kbd><span data-edit="key_4_desc" data-edit-mode="text">Быстрый сброс магазина</span></div>
+        <div class="key-row"><kbd>N</kbd><span data-edit="key_5_desc" data-edit-mode="text">ПНВ / тепловизор</span></div>
+        <div class="key-row"><kbd>X</kbd><span data-edit="key_6_desc" data-edit-mode="text">Отмена зарядки магазина</span></div>
       </div>
 
       <div class="cmd-list">
         <div class="cmd-row">
-          <div><code>gtarkov_set</code><div class="desc">Окно настроек (Рейд, Меню и звук, Медицина)</div></div>
+          <div><code>gtarkov_set</code><div class="desc" data-edit="cmd_1_desc">Окно настроек (Рейд, Меню и звук, Медицина)</div></div>
           <button class="copy-btn" data-copy="gtarkov_set">Копировать</button>
         </div>
         <div class="cmd-row">
-          <div><code>gamemode gtarkov</code><div class="desc">Запустить игровой режим из консоли</div></div>
+          <div><code>gamemode gtarkov</code><div class="desc" data-edit="cmd_2_desc">Запустить игровой режим из консоли</div></div>
           <button class="copy-btn" data-copy="gamemode gtarkov">Копировать</button>
         </div>
         <div class="cmd-row">
-          <div><code>zdf_music_rescan</code><div class="desc">Пересканировать папку <code>sound/zdf_eft/music/</code></div></div>
+          <div><code>zdf_music_rescan</code><div class="desc" data-edit="cmd_3_desc">Пересканировать папку <code>sound/zdf_eft/music/</code></div></div>
           <button class="copy-btn" data-copy="zdf_music_rescan">Копировать</button>
         </div>
         <div class="cmd-row">
-          <div><code>zdf_menu_blur 0</code><div class="desc">Выключить DOF-блюр фона главного меню (для FPS)</div></div>
+          <div><code>zdf_menu_blur 0</code><div class="desc" data-edit="cmd_4_desc">Выключить DOF-блюр фона главного меню (для FPS)</div></div>
           <button class="copy-btn" data-copy="zdf_menu_blur 0">Копировать</button>
         </div>
         <div class="cmd-row">
-          <div><code>zdf_menu_fx 0</code><div class="desc">Выключить дым и пыль в главном меню</div></div>
+          <div><code>zdf_menu_fx 0</code><div class="desc" data-edit="cmd_5_desc">Выключить дым и пыль в главном меню</div></div>
           <button class="copy-btn" data-copy="zdf_menu_fx 0">Копировать</button>
         </div>
       </div>
@@ -968,15 +1054,15 @@
   <section class="block" id="roadmap">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker">// 06 • ПЛАНЫ РАЗВИТИЯ</div>
-        <h2 class="sec-title">Поддержка мультиплеера</h2>
+        <div class="sec-kicker" data-edit="sec6_kicker" data-edit-mode="text">// 06 • ПЛАНЫ РАЗВИТИЯ</div>
+        <h2 class="sec-title" data-edit="sec6_title" data-edit-mode="text">Поддержка мультиплеера</h2>
       </div>
-      <p class="sec-note">Архитектура закладывается под совместную игру, но сейчас фокус — полностью отполировать саму вылазку.</p>
+      <p class="sec-note" data-edit="sec6_note">Архитектура закладывается под совместную игру, но сейчас фокус — полностью отполировать саму вылазку.</p>
     </div>
 
     <div class="warn-box">
-      <div style="width:22px;height:22px;border:1.5px solid #e09a58;color:#f0b27a;font-family:var(--mono);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;">!</div>
-      <div>
+      <div style="width:22px;height:22px;border:1.5px solid #e09a58;color:#f0b27a;font-family:var(--font-mono);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;">!</div>
+      <div data-edit="rm_banner">
         <strong>Важно — текущий статус:</strong> прямо сейчас мультиплеер <strong>не разрабатывается</strong>.
         Сначала мы доводим до идеала саму вылазку (соло-ядро, AI зомби, баланс лута, точки эвакуации, медицину,
         экономику и стабильность интерфейса). Полноценный переход к МП начнётся следующим этапом.
@@ -985,47 +1071,47 @@
 
     <div class="feat-grid">
       <div class="eft-card feat">
-        <div class="feat-num">MP // 01</div>
-        <h3>Отряды и кооператив</h3>
-        <p>Совместная высадка группой из меню, отображение союзников и их состояния (жив / ранен / вышел), общий таймер рейда, выбор точек спавна и отключаемый урон по своим через <code>gtarkov_set</code>.</p>
+        <div class="feat-idx"><span>MP // 01</span><span class="feat-tag">В планах</span></div>
+        <h3 data-edit="rm_1_title" data-edit-mode="text">Отряды и кооператив</h3>
+        <p data-edit="rm_1_desc">Совместная высадка группой из меню, отображение союзников и их состояния (жив / ранен / вышел), общий таймер рейда, выбор точек спавна и отключаемый урон по своим через <code>gtarkov_set</code>.</p>
       </div>
       <div class="eft-card feat">
-        <div class="feat-num">MP // 02</div>
-        <h3>Единый лут и контейнеры</h3>
-        <p>Серверная синхронизация всех ящиков, трупов и сброшенных сумок: забранный одним игроком предмет мгновенно пропадает у остальных, с блокировкой одновременного взятия и защитой от дюпов.</p>
+        <div class="feat-idx"><span>MP // 02</span><span class="feat-tag">В планах</span></div>
+        <h3 data-edit="rm_2_title" data-edit-mode="text">Единый лут и контейнеры</h3>
+        <p data-edit="rm_2_desc">Серверная синхронизация всех ящиков, трупов и сброшенных сумок: забранный одним игроком предмет мгновенно пропадает у остальных, с блокировкой одновременного взятия и защитой от дюпов.</p>
       </div>
       <div class="eft-card feat">
-        <div class="feat-num">MP // 03</div>
-        <h3>Раздельные схроны и HP</h3>
-        <p>Независимые профили по <code>SteamID64</code>: свой схрон, деньги, торговцы и точное сохранение HP/травм/еды после выхода. Отключение одного игрока не сбрасывает рейд остальным.</p>
+        <div class="feat-idx"><span>MP // 03</span><span class="feat-tag">В планах</span></div>
+        <h3 data-edit="rm_3_title" data-edit-mode="text">Раздельные схроны и HP</h3>
+        <p data-edit="rm_3_desc">Независимые профили по <code>SteamID64</code>: свой схрон, деньги, торговцы и точное сохранение HP/травм/еды после выхода. Отключение одного игрока не сбрасывает рейд остальным.</p>
       </div>
       <div class="eft-card feat">
-        <div class="feat-num">MP // 04</div>
-        <h3>Режимы PvE / PvP / отряды</h3>
-        <p>Гибкие правила в <code>gtarkov_set</code>: чистый кооп против зомби, открытый PvP с лутом поверженных игроков или командные рейды. Индивидуальная статистика, киллфид и итоги вылазки для каждого.</p>
+        <div class="feat-idx"><span>MP // 04</span><span class="feat-tag">В планах</span></div>
+        <h3 data-edit="rm_4_title" data-edit-mode="text">Режимы PvE / PvP / отряды</h3>
+        <p data-edit="rm_4_desc">Гибкие правила в <code>gtarkov_set</code>: чистый кооп против зомби, открытый PvP с лутом поверженных игроков или командные рейды. Индивидуальная статистика, киллфид и итоги вылазки для каждого.</p>
       </div>
       <div class="eft-card feat">
-        <div class="feat-num">MP // 05</div>
-        <h3>Барахолка между игроками</h3>
-        <p>Живой рынок поверх текущих NPC-лотов: выставление своих предметов по свободной цене, покупка лотов других игроков и прямой обмен снаряжением в хабе с серверными проверками.</p>
+        <div class="feat-idx"><span>MP // 05</span><span class="feat-tag">В планах</span></div>
+        <h3 data-edit="rm_5_title" data-edit-mode="text">Барахолка между игроками</h3>
+        <p data-edit="rm_5_desc">Живой рынок поверх текущих NPC-лотов: выставление своих предметов по свободной цене, покупка лотов других игроков и прямой обмен снаряжением в хабе с серверными проверками.</p>
       </div>
       <div class="eft-card feat">
-        <div class="feat-num">MP // 06</div>
-        <h3>Оптимизация сети и выделенный сервер</h3>
-        <p>Передача только дельт инвентаря вместо полных таблиц, строгая серверная валидация перемещений, зарядки магазинов и сделок, плюс корректная работа на выделенных серверах (dedicated server).</p>
+        <div class="feat-idx"><span>MP // 06</span><span class="feat-tag">В планах</span></div>
+        <h3 data-edit="rm_6_title" data-edit-mode="text">Оптимизация сети и выделенный сервер</h3>
+        <p data-edit="rm_6_desc">Передача только дельт инвентаря вместо полных таблиц, строгая серверная валидация перемещений, зарядки магазинов и сделок, плюс корректная работа на выделенных серверах (dedicated server).</p>
       </div>
     </div>
 
     <div class="stage-bar">
       <div class="stage-card active-stage">
-        <div class="stage-tag">● Этап 1 • Сейчас в работе</div>
-        <h4>Доводка самой вылазки (соло-ядро)</h4>
-        <p>Поведение и спавн зомби, баланс лута и экономики, надёжность точек эвакуации, медицина по конечностям, инвентарь/магазины, исправление багов и полировка интерфейса <code>gtarkov_set</code>.</p>
+        <div class="stage-tag" data-edit="stage_1_tag" data-edit-mode="text">● Этап 1 • Сейчас в работе</div>
+        <h4 data-edit="stage_1_title" data-edit-mode="text">Доводка самой вылазки (соло-ядро)</h4>
+        <p data-edit="stage_1_desc">Поведение и спавн зомби, баланс лута и экономики, надёжность точек эвакуации, медицина по конечностям, инвентарь/магазины, исправление багов и полировка интерфейса <code>gtarkov_set</code>.</p>
       </div>
       <div class="stage-card">
-        <div class="stage-tag">○ Этап 2 • После вылазки</div>
-        <h4>Полноценный мультиплеер</h4>
-        <p>Отряды, серверная синхронизация контейнеров и лута, режимы PvE/PvP, барахолка игроков, анти-дюп проверки и дельта-оптимизация трафика для стабильных рейдов на сервере.</p>
+        <div class="stage-tag" data-edit="stage_2_tag" data-edit-mode="text">○ Этап 2 • После вылазки</div>
+        <h4 data-edit="stage_2_title" data-edit-mode="text">Полноценный мультиплеер</h4>
+        <p data-edit="stage_2_desc">Отряды, серверная синхронизация контейнеров и лута, режимы PvE/PvP, барахолка игроков, анти-дюп проверки и дельта-оптимизация трафика для стабильных рейдов на сервере.</p>
       </div>
     </div>
   </section>
@@ -1033,16 +1119,56 @@
 
 <footer class="layer">
   <div class="foot-inner">
-    <div><strong style="color:var(--sand)">GTarkov</strong> • <code>BUILD 2026-12-23-GTARKOV-HUB-V3</code> • Проект в разработке</div>
+    <div data-edit="footer_build"><strong style="color:var(--sand)">GTarkov</strong> • <code>BUILD 2026-12-23-GTARKOV-HUB-V3</code> • Проект в разработке</div>
     <div>
       <a href="https://github.com/smells1k/GTarkov" target="_blank" rel="noopener">GitHub</a> ·
       <a href="https://github.com/smells1k/GTarkov/releases" target="_blank" rel="noopener">Releases</a>
     </div>
-    <div>Ассеты <em>Escape from Tarkov</em> принадлежат Battlestate Games; права на аддоны — их авторам.</div>
+    <div data-edit="footer_credits">Ассеты <em>Escape from Tarkov</em> принадлежат Battlestate Games; права на аддоны — их авторам.</div>
   </div>
 </footer>
 
 <div id="lightbox"><img id="lb-img" src="" alt="Preview"></div>
+
+
+<div id="gt-editor-bar" role="region" aria-label="Редактор сайта GTarkov">
+  <div class="gt-eb-group">
+    <span class="gt-eb-badge">РЕДАКТОР</span>
+    <span class="gt-eb-count" id="gt-eb-count">Кликните по тексту на странице</span>
+  </div>
+  <div class="gt-eb-group">
+    <button class="gt-eb-btn" id="gt-eb-bold" title="Жирный текст (выделите фрагмент)"><b>B</b></button>
+    <button class="gt-eb-btn" id="gt-eb-code" title="Код (выделите фрагмент)">&lt;/&gt;</button>
+    <button class="gt-eb-btn" id="gt-eb-reset" title="Отменить несохранённые правки">↺ Отменить</button>
+    <button class="gt-eb-btn" id="gt-eb-dl" title="Скачать content.json локально">↓ JSON</button>
+    <button class="gt-eb-btn gt-eb-save" id="gt-eb-save" disabled>✓ Сохранить на GitHub</button>
+    <button class="gt-eb-btn" id="gt-eb-exit">Выход</button>
+    <button class="gt-eb-btn gt-eb-danger" id="gt-eb-logout" title="Удалить токен из браузера">Забыть токен</button>
+  </div>
+</div>
+
+<div id="gt-auth-modal" role="dialog" aria-modal="true" aria-labelledby="gt-auth-title">
+  <div class="gt-modal-box">
+    <h3 id="gt-auth-title">Вход в редактор GTarkov</h3>
+    <p>Вставьте GitHub-токен владельца репозитория <strong>smells1k/GTarkov</strong>. Токен проверяется напрямую через GitHub API — чужие пользователи без прав записи сохранить ничего не смогут.</p>
+    <input type="password" id="gt-tok-input" placeholder="github_pat_... или ghp_..." autocomplete="off">
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sand);margin-bottom:8px;cursor:pointer;">
+      <input type="checkbox" id="gt-tok-remember" checked> Запомнить токен только в этом браузере
+    </label>
+    <div class="gt-modal-err" id="gt-auth-err"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button class="gt-eb-btn" id="gt-auth-cancel">Отмена</button>
+      <button class="gt-eb-btn gt-eb-save" id="gt-auth-submit">Войти</button>
+    </div>
+    <div class="gt-modal-hint">
+      Совет: безопаснее выпустить отдельный <code>Fine-grained token</code> (<code>Settings → Developer settings</code>)
+      с доступом <strong>только</strong> к <code>smells1k/GTarkov</code> и правом <code>Contents: Read and write</code>.
+      Вызов редактора в любой момент: <code>#admin</code> или <code>Ctrl+Shift+E</code>.
+    </div>
+  </div>
+</div>
+
+<div id="gt-toast"></div>
 
 <script>
 (function() {
@@ -1150,7 +1276,11 @@
       document.querySelectorAll('[data-shot]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       const s = shots[btn.dataset.shot];
-      shotImg.src = s.src; shotImg.alt = s.alt; shotCap.textContent = s.cap;
+      shotImg.src = s.src; shotImg.alt = s.alt;
+      const capKey = 'shot_cap_' + btn.dataset.shot;
+      shotCap.dataset.edit = capKey;
+      shotCap.textContent = (window.__gtGetContent && window.__gtGetContent(capKey)) || s.cap;
+      if (window.__gtMarkDirty) window.__gtMarkDirty(shotCap);
     });
   });
   const lb = document.getElementById('lightbox');
@@ -1210,6 +1340,404 @@
         }
       }).catch(() => {});
   } catch (_) {}
+
+  // 6. Live content.json loader + Visual Editor (#admin or Ctrl+Shift+E)
+  const GH_REPO = 'smells1k/GTarkov';
+  const GH_PATH = 'docs/content.json';
+  const TOK_KEY = 'gtarkov_editor_token';
+  const ALLOWED_TAGS = new Set(['STRONG', 'B', 'EM', 'I', 'CODE', 'BR']);
+
+  let baselineContent = {};
+  let liveContent = {};
+  let dirtyKeys = new Set();
+  let fileSha = null;
+  let editMode = false;
+  let activeTok = null;
+
+  function sanitizeInlineHtml(raw) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = String(raw ?? '');
+    function cleanNode(node) {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const tag = node.tagName.toUpperCase();
+      if (tag === 'BR') return '<br>';
+      let inner = '';
+      node.childNodes.forEach(ch => { inner += cleanNode(ch); });
+      if (!ALLOWED_TAGS.has(tag)) return inner;
+      const norm = tag === 'B' ? 'strong' : (tag === 'I' ? 'em' : tag.toLowerCase());
+      return `<${norm}>${inner}</${norm}>`;
+    }
+    let out = '';
+    tpl.content.childNodes.forEach(ch => { out += cleanNode(ch); });
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  function escapeText(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function applyContentToEl(el, val) {
+    if (el.dataset.editMode === 'text') {
+      el.textContent = val;
+    } else {
+      el.innerHTML = sanitizeInlineHtml(val);
+    }
+  }
+
+  function readElValue(el) {
+    if (el.dataset.editMode === 'text') {
+      return el.textContent.replace(/\s+/g, ' ').trim();
+    }
+    return sanitizeInlineHtml(el.innerHTML);
+  }
+
+  function applyAllContent(data) {
+    document.querySelectorAll('[data-edit]').forEach(el => {
+      const k = el.dataset.edit;
+      if (Object.prototype.hasOwnProperty.call(data, k)) {
+        applyContentToEl(el, data[k]);
+      }
+    });
+  }
+
+  window.__gtGetContent = (k) => (Object.prototype.hasOwnProperty.call(liveContent, k) ? liveContent[k] : null);
+  window.__gtMarkDirty = (el) => {
+    el.classList.toggle('gt-dirty', dirtyKeys.has(el.dataset.edit));
+  };
+
+  // Capture inline defaults first
+  document.querySelectorAll('[data-edit]').forEach(el => {
+    const k = el.dataset.edit;
+    baselineContent[k] = readElValue(el);
+    liveContent[k] = baselineContent[k];
+  });
+  baselineContent['shot_cap_maps'] = shots.maps.cap;
+  liveContent['shot_cap_maps'] = shots.maps.cap;
+
+  // Fetch published docs/content.json with cache busting so edits appear right after Pages deploy
+  fetch('./content.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (!data || typeof data !== 'object') return;
+      baselineContent = Object.assign({}, baselineContent, data);
+      liveContent = Object.assign({}, baselineContent);
+      if (!editMode) applyAllContent(liveContent);
+    })
+    .catch(() => {});
+
+  // Toast helper
+  const toastEl = document.getElementById('gt-toast');
+  let toastTimer = null;
+  function showToast(msg, isErr, linkUrl, linkText) {
+    clearTimeout(toastTimer);
+    toastEl.textContent = '';
+    const span = document.createElement('span');
+    span.textContent = msg;
+    toastEl.appendChild(span);
+    if (linkUrl) {
+      toastEl.appendChild(document.createTextNode(' '));
+      const a = document.createElement('a');
+      a.href = linkUrl; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = linkText || linkUrl;
+      toastEl.appendChild(a);
+    }
+    toastEl.className = 'show' + (isErr ? ' err' : '');
+    toastTimer = setTimeout(() => { toastEl.classList.remove('show'); }, isErr ? 7000 : 5500);
+  }
+
+  function updateToolbar() {
+    const cnt = dirtyKeys.size;
+    document.getElementById('gt-eb-count').textContent = cnt === 0
+      ? 'Кликните по любому тексту, чтобы изменить'
+      : `Изменено полей: ${cnt}`;
+    document.getElementById('gt-eb-save').disabled = cnt === 0;
+  }
+
+  function getStoredToken() {
+    try { return sessionStorage.getItem(TOK_KEY) || localStorage.getItem(TOK_KEY) || ''; }
+    catch (_) { return ''; }
+  }
+  function saveStoredToken(tok, remember) {
+    try {
+      sessionStorage.removeItem(TOK_KEY);
+      localStorage.removeItem(TOK_KEY);
+      if (remember) localStorage.setItem(TOK_KEY, tok);
+      else sessionStorage.setItem(TOK_KEY, tok);
+    } catch (_) {}
+  }
+  function clearStoredToken() {
+    try { sessionStorage.removeItem(TOK_KEY); localStorage.removeItem(TOK_KEY); } catch (_) {}
+  }
+
+  async function verifyWriteAccess(tok) {
+    const r = await fetch(`https://api.github.com/repos/${GH_REPO}`, {
+      headers: { Authorization: `token ${tok}`, Accept: 'application/vnd.github+json' },
+      cache: 'no-store'
+    });
+    if (!r.ok) {
+      if (r.status === 401) throw new Error('Неверный токен (401).');
+      if (r.status === 403) throw new Error('Нет доступа или лимит API (403).');
+      throw new Error(`Ошибка GitHub API (${r.status}).`);
+    }
+    const info = await r.json();
+    if (!info.permissions || !info.permissions.push) {
+      throw new Error('У этого токена нет права записи (push) в репозиторий smells1k/GTarkov.');
+    }
+    return true;
+  }
+
+  function setEditMode(on) {
+    editMode = on;
+    document.body.classList.toggle('gt-editing', on);
+    document.querySelectorAll('[data-edit]').forEach(el => {
+      if (on) {
+        el.setAttribute('contenteditable', 'true');
+        el.setAttribute('spellcheck', 'false');
+      } else {
+        el.removeAttribute('contenteditable');
+      }
+    });
+    if (on) {
+      // Ensure android steps stay visible if user switched tab; keep OST openable only when clicking non-text
+      updateToolbar();
+      showToast('Редактор включён: кликайте по тексту и жмите «Сохранить на GitHub».');
+    }
+  }
+
+  // Intercept navigation clicks on editable elements while in edit mode
+  document.addEventListener('click', e => {
+    if (!editMode) return;
+    if (e.target.closest('#gt-editor-bar, #gt-auth-modal, #gt-toast')) return;
+    const ed = e.target.closest('[data-edit]');
+    if (ed) {
+      const link = ed.closest('a');
+      if (link) e.preventDefault();
+      if (ed.tagName === 'SUMMARY') e.preventDefault();
+      // Disable lightbox trigger when clicking shot caption in edit mode
+      if (ed.id === 'shot-cap') e.stopPropagation();
+    }
+  }, true);
+
+  document.addEventListener('input', e => {
+    if (!editMode) return;
+    const el = e.target.closest('[data-edit]');
+    if (!el) return;
+    const k = el.dataset.edit;
+    const val = readElValue(el);
+    liveContent[k] = val;
+    if (val !== (baselineContent[k] ?? '')) {
+      dirtyKeys.add(k);
+      el.classList.add('gt-dirty');
+    } else {
+      dirtyKeys.delete(k);
+      el.classList.remove('gt-dirty');
+    }
+    updateToolbar();
+  });
+
+  // Prevent rich-paste chaos: paste plain text in edit mode
+  document.addEventListener('paste', e => {
+    if (!editMode) return;
+    const el = e.target.closest('[data-edit]');
+    if (!el) return;
+    e.preventDefault();
+    const txt = (e.clipboardData || window.clipboardData).getData('text/plain');
+    document.execCommand('insertText', false, txt);
+  });
+
+  // Inline formatting helpers (B / </>)
+  function wrapSelection(tagName) {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      showToast('Сначала выделите слово или фразу.', true);
+      return;
+    }
+    const anchorEl = (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    const ed = anchorEl && anchorEl.closest('[data-edit]');
+    if (!ed || ed.dataset.editMode === 'text') {
+      showToast('В этом заголовке разрешён только обычный текст.', true);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const node = document.createElement(tagName);
+    node.textContent = range.toString();
+    range.deleteContents();
+    range.insertNode(node);
+    sel.removeAllRanges();
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  document.getElementById('gt-eb-bold').addEventListener('click', () => wrapSelection('strong'));
+  document.getElementById('gt-eb-code').addEventListener('click', () => wrapSelection('code'));
+
+  document.getElementById('gt-eb-reset').addEventListener('click', () => {
+    if (dirtyKeys.size === 0) return;
+    liveContent = Object.assign({}, baselineContent);
+    dirtyKeys.clear();
+    applyAllContent(liveContent);
+    document.querySelectorAll('.gt-dirty').forEach(el => el.classList.remove('gt-dirty'));
+    updateToolbar();
+    showToast('Несохранённые изменения отменены.');
+  });
+
+  document.getElementById('gt-eb-dl').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(liveContent, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'content.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
+  document.getElementById('gt-eb-exit').addEventListener('click', () => {
+    if (dirtyKeys.size > 0 && !confirm('Есть несохранённые правки. Выйти из редактора?')) return;
+    setEditMode(false);
+    if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+  });
+
+  document.getElementById('gt-eb-logout').addEventListener('click', () => {
+    clearStoredToken();
+    activeTok = null;
+    setEditMode(false);
+    showToast('Токен удалён из этого браузера.');
+    if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+  });
+
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  document.getElementById('gt-eb-save').addEventListener('click', async () => {
+    if (!activeTok) { openAuthModal(); return; }
+    const btn = document.getElementById('gt-eb-save');
+    btn.disabled = true;
+    const oldTxt = btn.textContent;
+    btn.textContent = 'Сохраняю...';
+    try {
+      // Always fetch fresh SHA to avoid 409 conflict
+      const getRes = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}?ref=main`, {
+        headers: { Authorization: `token ${activeTok}`, Accept: 'application/vnd.github+json' },
+        cache: 'no-store'
+      });
+      if (getRes.ok) {
+        const meta = await getRes.json();
+        fileSha = meta.sha;
+      } else if (getRes.status !== 404) {
+        throw new Error(`Не удалось получить SHA (${getRes.status}).`);
+      }
+
+      const payloadObj = {};
+      Object.keys(liveContent).forEach(k => { payloadObj[k] = liveContent[k]; });
+      const bodyStr = JSON.stringify(payloadObj, null, 2) + '\n';
+      const putBody = {
+        message: `Site edit: update content.json (${dirtyKeys.size} fields)`,
+        content: utf8ToBase64(bodyStr),
+        branch: 'main'
+      };
+      if (fileSha) putBody.sha = fileSha;
+
+      const putRes = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `token ${activeTok}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(putBody)
+      });
+      if (!putRes.ok) {
+        const errData = await putRes.json().catch(() => ({}));
+        throw new Error(`GitHub ${putRes.status}: ${errData.message || 'ошибка сохранения'}`);
+      }
+      const saved = await putRes.json();
+      fileSha = saved.content && saved.content.sha ? saved.content.sha : fileSha;
+      baselineContent = Object.assign({}, liveContent);
+      dirtyKeys.clear();
+      document.querySelectorAll('.gt-dirty').forEach(el => el.classList.remove('gt-dirty'));
+      updateToolbar();
+      showToast('Сохранено! Сайт обновится через ~1 мин.', false, saved.commit && saved.commit.html_url, 'Коммит');
+    } catch (err) {
+      showToast(err.message || 'Ошибка сохранения', true);
+    } finally {
+      btn.textContent = oldTxt;
+      updateToolbar();
+    }
+  });
+
+  // Auth modal
+  const authModal = document.getElementById('gt-auth-modal');
+  const tokInput = document.getElementById('gt-tok-input');
+  const authErr = document.getElementById('gt-auth-err');
+  const authSubmit = document.getElementById('gt-auth-submit');
+
+  async function tryStartEditor() {
+    const saved = getStoredToken();
+    if (saved) {
+      try {
+        await verifyWriteAccess(saved);
+        activeTok = saved;
+        setEditMode(true);
+        return;
+      } catch (_) {
+        clearStoredToken();
+      }
+    }
+    openAuthModal();
+  }
+  function openAuthModal() {
+    authErr.textContent = '';
+    tokInput.value = '';
+    authModal.classList.add('open');
+    setTimeout(() => tokInput.focus(), 50);
+  }
+  document.getElementById('gt-auth-cancel').addEventListener('click', () => {
+    authModal.classList.remove('open');
+    if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+  });
+  async function handleAuthSubmit() {
+    const tok = tokInput.value.trim();
+    if (!tok) { authErr.textContent = 'Введите токен.'; return; }
+    authSubmit.disabled = true;
+    authSubmit.textContent = 'Проверяю...';
+    authErr.textContent = '';
+    try {
+      await verifyWriteAccess(tok);
+      activeTok = tok;
+      saveStoredToken(tok, document.getElementById('gt-tok-remember').checked);
+      authModal.classList.remove('open');
+      setEditMode(true);
+    } catch (err) {
+      authErr.textContent = err.message || 'Ошибка проверки токена.';
+    } finally {
+      authSubmit.disabled = false;
+      authSubmit.textContent = 'Войти';
+    }
+  }
+  authSubmit.addEventListener('click', handleAuthSubmit);
+  tokInput.addEventListener('keydown', e => { if (e.key === 'Enter') handleAuthSubmit(); });
+
+  window.addEventListener('hashchange', () => {
+    if (location.hash === '#admin') tryStartEditor();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      if (editMode) setEditMode(false); else tryStartEditor();
+    }
+  });
+  window.addEventListener('beforeunload', e => {
+    if (editMode && dirtyKeys.size > 0) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  if (location.hash === '#admin') {
+    tryStartEditor();
+  }
 })();
 </script>
 </body>
