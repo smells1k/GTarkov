@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="winter-on">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -2403,17 +2403,35 @@
     --red: #d4d4cc !important;
   }
 
-  /* Kill winter kit, garland, snow, frost, sparks, scroll bar */
-  #winter-bg, #winter-bg-tint, #winter-frost, #snow-canvas,
-  #winter-garland, #fx-canvas, #gt-scroll-bar, .vignette,
+  /* Keep only winter background + falling snow; hide garland, frost, sparks, pills */
+  #winter-frost, #winter-garland, #fx-canvas, #gt-scroll-bar, .vignette,
   .winter-badge, .winter-toggle, .hero-pill .dot, .gh-ls-dot {
     display: none !important;
   }
 
-  html, body {
-    background: #0b0c0b !important;
+  html {
+    background: #070d14 !important;
+  }
+  body {
+    background: transparent !important;
     color: #f0f0ec !important;
     background-image: none !important;
+  }
+  #winter-bg {
+    filter: saturate(0.88) brightness(0.82) contrast(1.06) !important;
+  }
+  #winter-bg-tint {
+    background:
+      linear-gradient(180deg, rgba(6, 10, 14, 0.56) 0%, rgba(7, 11, 16, 0.34) 38%, rgba(6, 10, 14, 0.56) 76%, rgba(5, 8, 12, 0.78) 100%),
+      radial-gradient(ellipse 88% 72% at 50% 34%, rgba(12, 22, 32, 0.08) 0%, rgba(4, 8, 12, 0.44) 100%) !important;
+  }
+  #snow-canvas {
+    z-index: 1 !important;
+    opacity: 0.78 !important;
+  }
+  main#top, footer {
+    position: relative;
+    z-index: 2;
   }
 
   /* Neutralize card boxes, glows, corner brackets, gradients, backdrop blur */
@@ -5307,9 +5325,8 @@
 </script>
 
 <script>
-// === GTARKOV WINTER EVENT 2026 (disabled) ===
+// === GTARKOV WINTER EVENT 2026 (bg + snow only) ===
 (function() {
-  return;
   const root = document.documentElement;
   const toggleBtn = null;
   const garlandEl = document.getElementById('winter-garland');
