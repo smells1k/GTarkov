@@ -1837,12 +1837,310 @@
     .cl-entry > summary { padding: 14px 16px; }
   }
 
+
+  /* === GTARKOV V4.7 SITE UPGRADE: OST PLAYER, GH STATS, COMPAT MATRIX, VIDEO ADMIN === */
+
+  /* Live GitHub Stats strip inside Hero */
+  .gh-live-strip {
+    margin-top: 16px;
+    padding: 10px 16px;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 18px;
+    max-width: 100%;
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    color: #c2d0d8;
+    border-color: rgba(138, 178, 206, 0.28);
+  }
+  .gh-ls-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .gh-ls-item b { color: #f3efe2; font-weight: 700; }
+  .gh-ls-sep { width: 1px; height: 14px; background: rgba(142, 168, 184, 0.26); }
+  .gh-ls-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #77d493;
+    box-shadow: 0 0 8px rgba(119, 212, 147, 0.75);
+  }
+  .gh-copy-cmd {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    color: #e8cf94;
+    background: rgba(200, 174, 120, 0.12);
+    border: 1px solid rgba(200, 174, 120, 0.36);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .gh-copy-cmd:hover { color: #fff; background: rgba(200, 174, 120, 0.24); border-color: rgba(232, 206, 148, 0.7); }
+  @media (max-width: 640px) { .gh-ls-sep { display: none; } }
+
+  /* Compatibility matrix table */
+  .compat-wrap {
+    margin-top: 20px;
+    overflow-x: auto;
+    border: 1px solid rgba(138, 168, 188, 0.24);
+    background: rgba(9, 15, 20, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .compat-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 680px;
+    font-size: 13.5px;
+  }
+  .compat-table th {
+    text-align: left;
+    padding: 12px 14px;
+    font-family: var(--font-mono, monospace);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #a4b8c4;
+    background: rgba(16, 26, 34, 0.78);
+    border-bottom: 1px solid rgba(138, 168, 188, 0.24);
+  }
+  .compat-table td {
+    padding: 12px 14px;
+    color: #d6ddd8;
+    border-bottom: 1px solid rgba(110, 134, 148, 0.14);
+    vertical-align: middle;
+  }
+  .compat-table tr:last-child td { border-bottom: none; }
+  .compat-table tbody tr:hover { background: rgba(140, 194, 232, 0.05); }
+  .compat-pack { font-weight: 600; color: #f4f1e6; }
+  .compat-pack small { display: block; font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 400; color: #8da0ac; margin-top: 2px; }
+  .cm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono, monospace);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .cm-badge.ok { color: #8ee3a5; background: rgba(74, 168, 98, 0.15); border-color: rgba(118, 210, 140, 0.36); }
+  .cm-badge.wip { color: #f0d088; background: rgba(208, 158, 72, 0.15); border-color: rgba(232, 188, 108, 0.38); }
+  .cm-badge.info { color: #90d2ff; background: rgba(74, 152, 212, 0.14); border-color: rgba(124, 198, 248, 0.34); }
+  .cm-badge.opt { color: #bec6ba; background: rgba(128, 136, 126, 0.14); border-color: rgba(162, 170, 158, 0.3); }
+
+  /* Video viewer inside #shot-frame */
+  #shot-frame.is-video { cursor: default; }
+  #shot-frame.is-video #shot-img { display: none !important; }
+  #shot-frame.is-video #shot-zoom-hint { display: none !important; }
+  #shot-video, #shot-iframe {
+    display: none;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #05080b;
+    border: none;
+  }
+  #shot-frame.is-video-file #shot-video { display: block; }
+  #shot-frame.is-video-embed #shot-iframe { display: block; }
+  .gt-sm-kind-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .gt-sm-kind-btn {
+    flex: 1;
+    padding: 7px 10px;
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #b8c2b9;
+    background: rgba(18, 22, 20, 0.9);
+    border: 1px solid rgba(112, 124, 114, 0.35);
+    cursor: pointer;
+  }
+  .gt-sm-kind-btn.active {
+    color: #111310;
+    background: var(--gold, #c8ae78);
+    border-color: var(--gold, #c8ae78);
+  }
+  #gt-sm-vid-preview, #gt-sm-ifr-preview {
+    width: 100%;
+    max-height: 220px;
+    aspect-ratio: 16 / 9;
+    border: none;
+    background: #05080b;
+    display: none;
+  }
+
+  /* Floating Geneburn OST Mini-Player (bottom-right, collapsed option) */
+  #gt-ost-player {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 65;
+    width: 288px;
+    max-width: calc(100vw - 24px);
+    background: rgba(8, 13, 18, 0.88);
+    border: 1px solid rgba(138, 182, 212, 0.38);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(215, 238, 255, 0.12);
+    backdrop-filter: blur(12px) saturate(1.15);
+    -webkit-backdrop-filter: blur(12px) saturate(1.15);
+    font-family: var(--font-mono, monospace);
+    color: #dde6ea;
+    transition: width 0.2s ease, opacity 0.2s ease;
+  }
+  #gt-ost-player.collapsed {
+    width: auto;
+  }
+  #gt-ost-player.collapsed .ost-body { display: none; }
+  .ost-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(128, 160, 182, 0.22);
+    cursor: pointer;
+    user-select: none;
+  }
+  #gt-ost-player.collapsed .ost-head { border-bottom: none; padding: 8px 12px; }
+  .ost-head-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: #b7dcf6;
+    text-transform: uppercase;
+  }
+  .ost-eq {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+  }
+  .ost-eq i {
+    display: block;
+    width: 2px;
+    height: 4px;
+    background: #8fd2ff;
+    opacity: 0.55;
+  }
+  #gt-ost-player.playing .ost-eq i {
+    opacity: 1;
+    animation: ostEq 0.9s ease-in-out infinite alternate;
+  }
+  #gt-ost-player.playing .ost-eq i:nth-child(2) { animation-delay: 0.22s; height: 9px; }
+  #gt-ost-player.playing .ost-eq i:nth-child(3) { animation-delay: 0.44s; height: 6px; }
+  @keyframes ostEq { from { height: 3px; } to { height: 11px; } }
+  .ost-min-btn {
+    background: none;
+    border: none;
+    color: #9cb2c0;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 0 3px;
+    line-height: 1;
+  }
+  .ost-min-btn:hover { color: #fff; }
+  .ost-body { padding: 10px 11px 9px; }
+  .ost-track {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f3efe2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ost-sub {
+    font-size: 10px;
+    color: #8ba0ad;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ost-progress {
+    width: 100%;
+    height: 3px;
+    margin: 9px 0 8px;
+    background: rgba(140, 170, 190, 0.2);
+    cursor: pointer;
+    position: relative;
+  }
+  .ost-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #7ec9f6, #e6cc8f);
+  }
+  .ost-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ost-btns { display: inline-flex; align-items: center; gap: 5px; }
+  .ost-btn {
+    width: 28px; height: 26px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(20, 32, 42, 0.85);
+    border: 1px solid rgba(132, 168, 192, 0.3);
+    color: #d6e4ed;
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .ost-btn:hover { background: rgba(34, 54, 70, 0.95); border-color: rgba(182, 222, 250, 0.65); color: #fff; }
+  .ost-btn.play {
+    width: 34px;
+    color: #0d141b;
+    background: linear-gradient(90deg, #96d6ff, #e6d19a);
+    border-color: rgba(190, 226, 250, 0.8);
+    font-weight: 700;
+  }
+  .ost-vol {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .ost-vol input[type="range"] {
+    width: 78px;
+    height: 3px;
+    accent-color: #96d6ff;
+    cursor: pointer;
+  }
+  .ost-hint {
+    margin-top: 6px;
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+    color: #7c92a0;
+    text-align: center;
+  }
+  @media (max-width: 560px) {
+    #gt-ost-player { right: 10px; bottom: 10px; width: 256px; }
+  }
+
 </style>
 <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=2">
 <link rel="icon" href="./favicon.ico?v=2" sizes="any">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=2">
 <script>
-try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentElement.classList.add('winter-on'); } catch(e) { document.documentElement.classList.add('winter-on'); }
+document.documentElement.classList.add('winter-on');
 </script>
 </head>
 <body>
@@ -1868,7 +2166,6 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
       <a href="#roadmap">Планы</a>
       <a href="#changelog">Логи</a>
       <a class="nav-cta" href="https://github.com/smells1k/GTarkov/releases/latest" target="_blank" rel="noopener">Скачать</a>
-      <button type="button" class="winter-toggle" id="winter-toggle" title="Включить / выключить зимний ивент (снег, фон, гирлянды)" aria-pressed="true">❄ <span class="wt-label">ЗИМА</span></button>
     </nav>
   </div>
   <div id="winter-garland" aria-hidden="true"></div>
@@ -1911,6 +2208,16 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
       <div class="stat"><b data-edit="stat_2_val" data-edit-mode="text">11</b><span data-edit="stat_2_lbl" data-edit-mode="text">треков Geneburn OST</span></div>
       <div class="stat"><b data-edit="stat_3_val" data-edit-mode="text">440 HP</b><span data-edit="stat_3_lbl" data-edit-mode="text">урон по зонам</span></div>
       <div class="stat"><b data-edit="stat_4_val" data-edit-mode="text">PC + PE</b><span data-edit="stat_4_lbl" data-edit-mode="text">GMod &amp; GDroid</span></div>
+    </div>
+  <div class="eft-card gh-live-strip" id="gh-live-stats" aria-label="Статистика GitHub">
+      <span class="gh-ls-item"><span class="gh-ls-dot"></span><span>Релиз: <b id="gh-stat-ver">v2.2.0</b></span></span>
+      <span class="gh-ls-sep"></span>
+      <span class="gh-ls-item">⬇ Скачиваний: <b id="gh-stat-dl">—</b></span>
+      <span class="gh-ls-sep"></span>
+      <span class="gh-ls-item">★ Звёзд: <b id="gh-stat-stars">—</b></span>
+      <span class="gh-ls-sep"></span>
+      <span class="gh-ls-item">📅 <b id="gh-stat-date">2026-12-24</b></span>
+      <button type="button" class="gh-copy-cmd" data-copy="gamemode gtarkov" title="Скопировать команду запуска">📋 gamemode gtarkov</button>
     </div>
   </section>
 
@@ -2049,6 +2356,7 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
     <div class="gt-shot-tools" id="gt-shot-tools">
       <span class="gt-sec-tools-lbl">Скриншоты</span>
       <button type="button" class="gt-eb-btn gt-eb-add" id="gt-shot-add">+ Добавить скрин</button>
+      <button type="button" class="gt-eb-btn gt-eb-add" id="gt-vid-add" style="border-color:rgba(124,198,248,0.5);color:#9ad8ff;">+ Добавить видео</button>
       <button type="button" class="gt-eb-btn" id="gt-shot-edit">✎ Изменить текущий</button>
       <button type="button" class="gt-eb-btn" id="gt-shot-left" title="Сдвинуть вкладку влево">←</button>
       <button type="button" class="gt-eb-btn" id="gt-shot-right" title="Сдвинуть вкладку вправо">→</button>
@@ -2058,9 +2366,11 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
 
     <div class="shot-frame" id="shot-frame" title="Кликните, чтобы открыть крупно">
       <img id="shot-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="GTarkov">
+      <video id="shot-video" controls playsinline preload="metadata"></video>
+      <iframe id="shot-iframe" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
       <div class="shot-caption">
         <span id="shot-cap" data-edit="shot_cap_menu" data-edit-mode="text"></span>
-        <span style="font-family:var(--font-mono);font-size:11px;color:var(--gold)">КЛИК — УВЕЛИЧИТЬ</span>
+        <span id="shot-zoom-hint" style="font-family:var(--font-mono);font-size:11px;color:var(--gold)">КЛИК — УВЕЛИЧИТЬ</span>
       </div>
     </div>
   </section>
@@ -2189,7 +2499,90 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
   </section>
 
   <!-- CONTROLS & COMMANDS -->
-  <section class="block" id="controls">
+  
+  <!-- COMPATIBILITY MATRIX -->
+  <section class="block" id="compat">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">// МАТРИЦА ПОДДЕРЖКИ</div>
+        <h2 class="sec-title">Совместимость паков и аддонов</h2>
+      </div>
+    </div>
+    <p class="sec-lead">Что уже работает прямо сейчас, что в разработке, а что опционально.</p>
+    <div class="compat-wrap">
+      <table class="compat-table">
+        <thead>
+          <tr>
+            <th>Пак / Аддон</th>
+            <th>Назначение</th>
+            <th>Статус</th>
+            <th>Живые 3D-иконки</th>
+            <th>Примечание</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="compat-pack">ARC9 Weapon Base<small>Workshop #2910505837</small></td>
+            <td>База оружия и обвесов</td>
+            <td><span class="cm-badge ok">✓ Готово</span></td>
+            <td><span class="cm-badge ok">✓ Работает</span></td>
+            <td>Обязательный для ARC9-паков, встроенный блок свободной кастомизации.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">[ARC9] EFT SHARED + паки оружия<small>Workshop #2917343547 / #2952911209</small></td>
+            <td>Основной арсенал</td>
+            <td><span class="cm-badge ok">✓ Готово</span></td>
+            <td><span class="cm-badge ok">✓ defTree + авто-фит</span></td>
+            <td>Вложенные заводские обвесы, фикс <code>RPD</code>, профиль <code>92%×88%</code>.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">MW Base (<code>mg_*</code>)<small>Modern Warfare Base</small></td>
+            <td>Альтернативный арсенал</td>
+            <td><span class="cm-badge wip">◷ В работе</span></td>
+            <td><span class="cm-badge wip">Скоро</span></td>
+            <td>Следующий этап после завершения ARC9 EFT.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">Counter-Strike: Source<small><code>weapon_css_*</code></small></td>
+            <td>Классическое оружие / гранаты</td>
+            <td><span class="cm-badge ok">✓ Готово</span></td>
+            <td><span class="cm-badge info">Авто-ориентация</span></td>
+            <td>Отдельные цены у торговца и автоповорот иконок.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">Tarkov Health System<small>Workshop #3821461534</small></td>
+            <td>440 HP по конечностям</td>
+            <td><span class="cm-badge ok">✓ Готово</span></td>
+            <td><span class="cm-badge opt">—</span></td>
+            <td>Вкладка «Здоровье», хирургия в хабе, сохранение травм. Есть fallback.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">Tarkov Consumables<small>Workshop #3857452012</small></td>
+            <td>Еда, вода, медицина</td>
+            <td><span class="cm-badge ok">✓ Готово</span></td>
+            <td><span class="cm-badge opt">—</span></td>
+            <td>Применение из схрона, инжекторы, drag-and-drop в контейнеры.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">Tarkov Inventory<small>Workshop #3857451387</small></td>
+            <td>Иконки и звук UI</td>
+            <td><span class="cm-badge info">Ассеты</span></td>
+            <td><span class="cm-badge opt">—</span></td>
+            <td>Встроенный инвентарь отключается (<code>tarkov_inventory_enabled 0</code>); берутся <code>tab_gear</code> и звук бара.</td>
+          </tr>
+          <tr>
+            <td class="compat-pack">Zombie NPC Spawner (ZNS)<small>Свои точки спавна</small></td>
+            <td>Спавн врагов</td>
+            <td><span class="cm-badge opt">Опционально</span></td>
+            <td><span class="cm-badge opt">—</span></td>
+            <td>Для ручных точек отключите автоспавн: <code>zdf_raid_enemy_density 0</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+<section class="block" id="controls">
     <div class="sec-head">
       <div>
         <div class="sec-kicker" data-edit="sec5_kicker" data-edit-mode="text">// 05 • УПРАВЛЕНИЕ И КОНСОЛЬ</div>
@@ -2347,6 +2740,7 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
               <li><b>Отключено Q-меню</b> (Sandbox SpawnMenu) в <code>cl_init.lua</code>: блок <code>SpawnMenuEnabled</code>, <code>SpawnMenuOpen</code>, <code>OnSpawnMenuOpen</code> и бинда <code>+menu</code> для всех, включая админа и singleplayer.</li>
               <li><b>Зимний ивент 2026–2027 на сайте</b>: заснеженный ночной порт с параллаксом, ламповые гирлянды, 3-слойный снег, иней, матовые карточки и кнопка <code>❄ ЗИМА / НОЧЬ</code>.</li>
               <li>Обновлены <code>README.md</code>, блок <code>About</code> со ссылкой на сайт, секция 3D-иконок и сохранён 6-й скриншот из админки.</li>
+              <li><b>Обновление сайта</b>: добавлены мини-плеер <b>Geneburn OST</b> (11 превью по 26с), живые счётчики GitHub, матрица совместимости паков и поддержка <b>видео через #admin</b> (YouTube/RuTube/Vimeo/MP4); убрана кнопка переключения зимней темы.</li>
             </ul>
           </div>
           <div class="cl-group" data-cl-type="fix">
@@ -2494,14 +2888,20 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
 <div id="gt-shot-modal" class="gt-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gt-shot-modal-title">
   <div class="gt-modal-box" style="max-width:520px;">
     <h3 id="gt-shot-modal-title">Скриншот</h3>
+    <div class="gt-sm-kind-row" role="group" aria-label="Тип медиа">
+      <button type="button" class="gt-sm-kind-btn active" id="gt-sm-kind-img">🖼 Скриншот</button>
+      <button type="button" class="gt-sm-kind-btn" id="gt-sm-kind-vid">🎬 Видео</button>
+    </div>
     <div class="gt-shot-preview-box">
       <img id="gt-sm-preview" src="" alt="" style="display:none;">
+      <video id="gt-sm-vid-preview" controls playsinline preload="metadata"></video>
+      <iframe id="gt-sm-ifr-preview" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
       <div class="gt-shot-preview-empty" id="gt-sm-empty">Выберите изображение (PNG, JPG, WebP, GIF) или вставьте ссылку ниже</div>
     </div>
-    <label class="gt-file-btn" for="gt-sm-file">📁 Выбрать картинку с компьютера</label>
+    <label class="gt-file-btn" id="gt-sm-file-lbl" for="gt-sm-file">📁 Выбрать картинку с компьютера</label>
     <input type="file" id="gt-sm-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
-    <div class="gt-shot-note" id="gt-sm-file-info">Большие картинки автоматически сжимаются до 1920px (WebP) для быстрой загрузки. GIF остаются без изменений.</div>
-    <label class="gt-modal-lbl" for="gt-sm-url">Или ссылка на картинку (необязательно)</label>
+    <div class="gt-shot-note" id="gt-sm-file-info">Большие картинки автоматически сжимаются до 1920px (WebP). Видео: MP4/WebM до 20 МБ или ссылка YouTube / RuTube / Vimeo.</div>
+    <label class="gt-modal-lbl" id="gt-sm-url-lbl" for="gt-sm-url">Или ссылка на картинку (необязательно)</label>
     <input class="gt-modal-inp" type="url" id="gt-sm-url" placeholder="https://...">
     <label class="gt-modal-lbl" for="gt-sm-label">Название вкладки</label>
     <input class="gt-modal-inp" type="text" id="gt-sm-label" placeholder="Например: Главное меню">
@@ -2626,6 +3026,7 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
   const lb = document.getElementById('lightbox');
   const lbImg = document.getElementById('lb-img');
   document.getElementById('shot-frame').addEventListener('click', () => {
+    if (document.getElementById('shot-frame').classList.contains('is-video')) return;
     lbImg.src = shotImg.src;
     lb.classList.add('open');
   });
@@ -2782,13 +3183,18 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
   }
   function normalizeShots(arr) {
     if (!Array.isArray(arr) || arr.length === 0) return cloneJson(defaultShots);
-    const out = arr.filter(s => s && typeof s === 'object').map((s, idx) => ({
-      id: String(s.id || `shot-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || `shot-${idx + 1}`,
-      label: String(s.label ?? `Скрин ${idx + 1}`).slice(0, 32),
-      alt: String(s.alt ?? s.label ?? 'Скриншот GTarkov').slice(0, 120),
-      cap: String(s.cap ?? '').slice(0, 320),
-      src: String(s.src ?? '').trim()
-    }));
+    const out = arr.filter(s => s && typeof s === 'object').map((s, idx) => {
+      const tp = s.type === 'video' ? 'video' : 'image';
+      const obj = {
+        id: String(s.id || `shot-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || `shot-${idx + 1}`,
+        label: String(s.label ?? (tp === 'video' ? `Видео ${idx + 1}` : `Скрин ${idx + 1}`)).slice(0, 32),
+        alt: String(s.alt ?? s.label ?? 'GTarkov').slice(0, 120),
+        cap: String(s.cap ?? '').slice(0, 320),
+        src: String(s.src ?? '').trim()
+      };
+      if (tp === 'video') obj.type = 'video';
+      return obj;
+    });
     out.forEach(s => {
       if (s.src && !/^(\.\/shots\/|https?:\/\/|data:image\/)/.test(s.src)) s.src = '';
     });
@@ -2813,20 +3219,42 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
         shotTabsEl.appendChild(b);
       });
     }
+    const shotVideoEl = document.getElementById('shot-video');
+    const shotIframeEl = document.getElementById('shot-iframe');
     const nextSrc = resolveShotSrc(cur);
-    if (nextSrc && shotImg.getAttribute('src') !== nextSrc) {
-      shotFrameEl.classList.remove('shot-ready');
-      shotImg.onload = () => { shotFrameEl.classList.add('shot-ready'); };
-      shotImg.onerror = () => {
-        if (shots[cur.id] && shots[cur.id].src && nextSrc !== shots[cur.id].src) {
-          shotImg.src = shots[cur.id].src;
-        }
+    const isVid = cur.type === 'video' || isVideoUrl(nextSrc);
+    if (isVid) {
+      const embedUrl = toVideoEmbedUrl(nextSrc);
+      shotFrameEl.classList.add('is-video', 'shot-ready');
+      if (embedUrl) {
+        shotFrameEl.classList.add('is-video-embed');
+        shotFrameEl.classList.remove('is-video-file');
+        if (shotVideoEl) { try { shotVideoEl.pause(); } catch (_) {} shotVideoEl.removeAttribute('src'); }
+        if (shotIframeEl && shotIframeEl.getAttribute('src') !== embedUrl) shotIframeEl.src = embedUrl;
+      } else {
+        shotFrameEl.classList.add('is-video-file');
+        shotFrameEl.classList.remove('is-video-embed');
+        if (shotIframeEl) shotIframeEl.src = 'about:blank';
+        if (shotVideoEl && shotVideoEl.getAttribute('src') !== nextSrc) shotVideoEl.src = nextSrc;
+      }
+    } else {
+      shotFrameEl.classList.remove('is-video', 'is-video-file', 'is-video-embed');
+      if (shotVideoEl) { try { shotVideoEl.pause(); } catch (_) {} shotVideoEl.removeAttribute('src'); }
+      if (shotIframeEl && shotIframeEl.getAttribute('src') && shotIframeEl.getAttribute('src') !== 'about:blank') shotIframeEl.src = 'about:blank';
+      if (nextSrc && shotImg.getAttribute('src') !== nextSrc) {
+        shotFrameEl.classList.remove('shot-ready');
+        shotImg.onload = () => { shotFrameEl.classList.add('shot-ready'); };
+        shotImg.onerror = () => {
+          if (shots[cur.id] && shots[cur.id].src && nextSrc !== shots[cur.id].src) {
+            shotImg.src = shots[cur.id].src;
+          }
+          shotFrameEl.classList.add('shot-ready');
+        };
+        shotImg.src = nextSrc;
+        if (shotImg.complete && shotImg.naturalWidth > 0) shotFrameEl.classList.add('shot-ready');
+      } else if (nextSrc) {
         shotFrameEl.classList.add('shot-ready');
-      };
-      shotImg.src = nextSrc;
-      if (shotImg.complete && shotImg.naturalWidth > 0) shotFrameEl.classList.add('shot-ready');
-    } else if (nextSrc) {
-      shotFrameEl.classList.add('shot-ready');
+      }
     }
     shotImg.alt = cur.alt || cur.label || 'GTarkov';
     shotCap.dataset.edit = 'shot_cap_' + cur.id;
@@ -3416,26 +3844,121 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
     });
   }
 
-  function openShotModal(mode) {
+  function isVideoUrl(u) {
+    if (!u) return false;
+    return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(u) || !!toVideoEmbedUrl(u);
+  }
+  function toVideoEmbedUrl(u) {
+    if (!u || !/^https?:\/\//i.test(u)) return '';
+    let m = u.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
+    if (m) return `https://www.youtube-nocookie.com/embed/${m[1]}?rel=0`;
+    m = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (m) return `https://player.vimeo.com/video/${m[1]}`;
+    m = u.match(/rutube\.ru\/video\/([a-zA-Z0-9]+)/);
+    if (m) return `https://rutube.ru/play/embed/${m[1]}`;
+    return '';
+  }
+  function processVideoFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!/^video\/(mp4|webm)$/i.test(file.type) && !/\.(mp4|webm)$/i.test(file.name || '')) {
+        reject(new Error('Поддерживаются видео MP4 и WebM (или вставьте ссылку YouTube/RuTube/Vimeo).'));
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        reject(new Error('Файл больше 20 МБ (лимит загрузки GitHub API). Загрузите на YouTube и вставьте ссылку!'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Не удалось прочитать видеофайл.'));
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        if (!b64) { reject(new Error('Пустой видеофайл.')); return; }
+        const ext = (file.type === 'video/webm' || /\.webm$/i.test(file.name || '')) ? 'webm' : 'mp4';
+        const previewUrl = URL.createObjectURL(file);
+        const sizeKb = Math.round(file.size / 1024);
+        resolve({ b64, ext, mime: file.type || ('video/' + ext), previewUrl, sizeKb, isVideo: true });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  let smKind = 'image';
+  const smKindImgBtn = document.getElementById('gt-sm-kind-img');
+  const smKindVidBtn = document.getElementById('gt-sm-kind-vid');
+  const smFileLbl = document.getElementById('gt-sm-file-lbl');
+  const smUrlLbl = document.getElementById('gt-sm-url-lbl');
+  const smVidPrev = document.getElementById('gt-sm-vid-preview');
+  const smIfrPrev = document.getElementById('gt-sm-ifr-preview');
+
+  function setModalMediaPreview(src, kind) {
+    const emptyEl = document.getElementById('gt-sm-empty');
+    if (smVidPrev) { try { smVidPrev.pause(); } catch (_) {} smVidPrev.style.display = 'none'; smVidPrev.removeAttribute('src'); }
+    if (smIfrPrev) { smIfrPrev.style.display = 'none'; smIfrPrev.src = 'about:blank'; }
+    if (!src) {
+      setModalPreview('');
+      return;
+    }
+    if (kind === 'video') {
+      const emb = toVideoEmbedUrl(src);
+      smPreview.style.display = 'none';
+      if (emptyEl) emptyEl.style.display = 'none';
+      if (emb && smIfrPrev) {
+        smIfrPrev.src = emb;
+        smIfrPrev.style.display = 'block';
+      } else if (smVidPrev) {
+        smVidPrev.src = src;
+        smVidPrev.style.display = 'block';
+      }
+    } else {
+      setModalPreview(src);
+    }
+  }
+
+  function applyModalKind(kind) {
+    smKind = kind === 'video' ? 'video' : 'image';
+    if (smKindImgBtn) smKindImgBtn.classList.toggle('active', smKind === 'image');
+    if (smKindVidBtn) smKindVidBtn.classList.toggle('active', smKind === 'video');
+    if (smKind === 'video') {
+      smFile.accept = 'video/mp4,video/webm';
+      if (smFileLbl) smFileLbl.textContent = '🎬 Выбрать видео (MP4 / WebM до 20 МБ)';
+      if (smUrlLbl) smUrlLbl.textContent = 'Или ссылка на YouTube / RuTube / Vimeo / прямой MP4';
+      smUrl.placeholder = 'https://www.youtube.com/watch?v=...';
+      smFileInfo.textContent = 'Короткие ролики MP4/WebM до 20 МБ грузятся прямо в репо. Длинные — лучше ссылкой с YouTube!';
+    } else {
+      smFile.accept = 'image/png,image/jpeg,image/webp,image/gif';
+      if (smFileLbl) smFileLbl.textContent = '📁 Выбрать картинку с компьютера';
+      if (smUrlLbl) smUrlLbl.textContent = 'Или ссылка на картинку (необязательно)';
+      smUrl.placeholder = 'https://...';
+      smFileInfo.textContent = 'Большие картинки автоматически сжимаются до 1920px (WebP) для быстрой загрузки. GIF остаются без изменений.';
+    }
+  }
+  if (smKindImgBtn) smKindImgBtn.addEventListener('click', () => { smStagedFile = null; smFile.value = ''; applyModalKind('image'); setModalMediaPreview(smUrl.value.trim(), 'image'); });
+  if (smKindVidBtn) smKindVidBtn.addEventListener('click', () => { smStagedFile = null; smFile.value = ''; applyModalKind('video'); setModalMediaPreview(smUrl.value.trim(), 'video'); });
+
+  function openShotModal(mode, forceKind) {
     smMode = mode;
     smStagedFile = null;
     smFile.value = '';
     smErr.textContent = '';
-    smFileInfo.textContent = 'Большие картинки автоматически сжимаются до 1920px (WebP) для быстрой загрузки. GIF остаются без изменений.';
     if (mode === 'add') {
-      smTitle.textContent = 'Новый скриншот';
+      const k = forceKind === 'video' ? 'video' : 'image';
+      applyModalKind(k);
+      smTitle.textContent = k === 'video' ? 'Новое видео' : 'Новый скриншот';
       smLabel.value = '';
       smCap.value = '';
       smUrl.value = '';
-      setModalPreview('');
+      setModalMediaPreview('', k);
     } else {
       const cur = liveShots.find(s => s.id === activeShotId);
       if (!cur) return;
+      const k = (cur.type === 'video' || isVideoUrl(cur.src)) ? 'video' : 'image';
+      applyModalKind(k);
       smTitle.textContent = `Изменить: ${cur.label}`;
       smLabel.value = cur.label;
       smCap.value = cur.cap;
       smUrl.value = (cur.src && /^https?:\/\//.test(cur.src)) ? cur.src : '';
-      setModalPreview(resolveShotSrc(cur));
+      setModalMediaPreview(resolveShotSrc(cur), k);
     }
     shotModal.classList.add('open');
   }
@@ -3444,15 +3967,17 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
     const f = smFile.files && smFile.files[0];
     if (!f) return;
     smErr.textContent = '';
-    smFileInfo.textContent = 'Обрабатываю изображение...';
+    const autoVid = /^video\//.test(f.type) || /\.(mp4|webm)$/i.test(f.name || '');
+    if (autoVid && smKind !== 'video') applyModalKind('video');
+    smFileInfo.textContent = smKind === 'video' ? 'Читаю видеофайл...' : 'Обрабатываю изображение...';
     try {
-      const res = await processImageFile(f);
+      const res = smKind === 'video' ? await processVideoFile(f) : await processImageFile(f);
       smStagedFile = res;
       smUrl.value = '';
-      setModalPreview(res.previewUrl);
-      smFileInfo.textContent = res.w
-        ? `Готово: ${res.w}×${res.h} ${res.ext.toUpperCase()} (~${res.sizeKb} КБ)`
-        : `Готово: ${res.ext.toUpperCase()} (~${res.sizeKb} КБ)`;
+      setModalMediaPreview(res.previewUrl, smKind);
+      smFileInfo.textContent = res.isVideo
+        ? `Видео готово: ${res.ext.toUpperCase()} (~${(res.sizeKb / 1024).toFixed(1)} МБ)`
+        : (res.w ? `Готово: ${res.w}×${res.h} ${res.ext.toUpperCase()} (~${res.sizeKb} КБ)` : `Готово: ${res.ext.toUpperCase()} (~${res.sizeKb} КБ)`);
     } catch (err) {
       smErr.textContent = err.message || 'Ошибка файла.';
       smFileInfo.textContent = '';
@@ -3463,13 +3988,19 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
     const u = smUrl.value.trim();
     if (/^https?:\/\//.test(u)) {
       smStagedFile = null;
-      setModalPreview(u);
+      if (isVideoUrl(u) && smKind !== 'video') applyModalKind('video');
+      setModalMediaPreview(u, smKind);
     }
   });
 
-  document.getElementById('gt-shot-add').addEventListener('click', () => openShotModal('add'));
+  document.getElementById('gt-shot-add').addEventListener('click', () => openShotModal('add', 'image'));
+  const vidAddBtn = document.getElementById('gt-vid-add');
+  if (vidAddBtn) vidAddBtn.addEventListener('click', () => openShotModal('add', 'video'));
   document.getElementById('gt-shot-edit').addEventListener('click', () => openShotModal('edit'));
-  document.getElementById('gt-sm-cancel').addEventListener('click', () => shotModal.classList.remove('open'));
+  document.getElementById('gt-sm-cancel').addEventListener('click', () => {
+    setModalMediaPreview('', 'image');
+    shotModal.classList.remove('open');
+  });
 
   document.getElementById('gt-sm-apply').addEventListener('click', () => {
     const lbl = smLabel.value.trim().slice(0, 32);
@@ -3477,11 +4008,13 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
     const url = smUrl.value.trim();
     if (!lbl) { smErr.textContent = 'Укажите название вкладки.'; return; }
     if (url && !/^https?:\/\//.test(url)) { smErr.textContent = 'Ссылка должна начинаться с https:// или http://'; return; }
+    const finalKind = (smKind === 'video' || (smStagedFile && smStagedFile.isVideo) || isVideoUrl(url)) ? 'video' : 'image';
 
     if (smMode === 'add') {
-      if (!smStagedFile && !url) { smErr.textContent = 'Выберите картинку или укажите ссылку.'; return; }
-      const id = 'shot-' + Date.now().toString(36);
+      if (!smStagedFile && !url) { smErr.textContent = finalKind === 'video' ? 'Выберите MP4/WebM или вставьте ссылку.' : 'Выберите картинку или укажите ссылку.'; return; }
+      const id = (finalKind === 'video' ? 'vid-' : 'shot-') + Date.now().toString(36);
       const item = { id, label: lbl, alt: lbl, cap, src: url || '' };
+      if (finalKind === 'video') item.type = 'video';
       liveShots.push(item);
       if (smStagedFile) pendingShotFiles[id] = smStagedFile;
       liveContent['shot_cap_' + id] = cap;
@@ -3492,6 +4025,7 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
       cur.label = lbl;
       cur.alt = lbl;
       cur.cap = cap;
+      if (finalKind === 'video') cur.type = 'video'; else delete cur.type;
       liveContent['shot_cap_' + cur.id] = cap;
       if (smStagedFile) {
         pendingShotFiles[cur.id] = smStagedFile;
@@ -3500,10 +4034,11 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
         cur.src = url;
       }
     }
+    setModalMediaPreview('', 'image');
     shotModal.classList.remove('open');
     renderShotsUI();
     updateToolbar();
-    showToast('Скриншот обновлён! Нажмите «✓ Сохранить», чтобы опубликовать.');
+    showToast((finalKind === 'video' ? 'Видео' : 'Скриншот') + ' добавлено! Нажмите «✓ Сохранить», чтобы опубликовать.');
   });
 
   document.getElementById('gt-shot-left').addEventListener('click', () => {
@@ -3806,7 +4341,7 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
 // === GTARKOV WINTER EVENT 2026: garland, multi-layer snow, parallax & toggle ===
 (function() {
   const root = document.documentElement;
-  const toggleBtn = document.getElementById('winter-toggle');
+  const toggleBtn = null;
   const garlandEl = document.getElementById('winter-garland');
   const bgEl = document.getElementById('winter-bg');
   const snowCanvas = document.getElementById('snow-canvas');
@@ -4040,6 +4575,182 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
       });
     });
   });
+})();
+</script>
+
+
+<div id="gt-ost-player" class="collapsed" aria-label="Мини-плеер Geneburn OST">
+  <div class="ost-head" id="ost-head" title="Развернуть / свернуть плеер Geneburn OST">
+    <span class="ost-head-lbl">
+      <span class="ost-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>OST • Geneburn</span>
+    </span>
+    <button type="button" class="ost-min-btn" id="ost-min-btn" aria-label="Свернуть плеер">▲</button>
+  </div>
+  <div class="ost-body">
+    <div class="ost-track" id="ost-track-name">Desolated</div>
+    <div class="ost-sub" id="ost-track-sub">Geneburn • 1 / 11</div>
+    <div class="ost-progress" id="ost-progress" title="Перемотать"><div class="ost-progress-fill" id="ost-progress-fill"></div></div>
+    <div class="ost-controls">
+      <div class="ost-btns">
+        <button type="button" class="ost-btn" id="ost-prev" title="Предыдущий трек">⏮</button>
+        <button type="button" class="ost-btn play" id="ost-play" title="Играть / пауза">▶</button>
+        <button type="button" class="ost-btn" id="ost-next" title="Следующий трек">⏭</button>
+      </div>
+      <div class="ost-vol">
+        <button type="button" class="ost-min-btn" id="ost-mute" title="Без звука">🔊</button>
+        <input type="range" id="ost-vol" min="0" max="1" step="0.02" value="0.32" aria-label="Громкость">
+      </div>
+    </div>
+    <div class="ost-hint">Превью 26с • Полные 11 треков в GTarkov.zip</div>
+  </div>
+  <audio id="ost-audio" preload="none"></audio>
+</div>
+
+<script>
+// === GTARKOV: LIVE GITHUB STATS (#2) & GENEBURN OST MINI-PLAYER (#1) ===
+(function() {
+  // 1. Live GitHub Stats (stars, total downloads across all releases, latest tag & date)
+  const vEl = document.getElementById('gh-stat-ver');
+  const dlEl = document.getElementById('gh-stat-dl');
+  const stEl = document.getElementById('gh-stat-stars');
+  const dtEl = document.getElementById('gh-stat-date');
+  if (vEl && dlEl && stEl) {
+    const hdr = { headers: { Accept: 'application/vnd.github+json' } };
+    fetch('https://api.github.com/repos/smells1k/GTarkov', hdr)
+      .then(r => r.ok ? r.json() : null)
+      .then(repo => {
+        if (repo && typeof repo.stargazers_count === 'number') {
+          stEl.textContent = repo.stargazers_count.toLocaleString('ru-RU');
+        }
+      }).catch(() => {});
+    fetch('https://api.github.com/repos/smells1k/GTarkov/releases?per_page=30', hdr)
+      .then(r => r.ok ? r.json() : null)
+      .then(rels => {
+        if (!Array.isArray(rels) || !rels.length) return;
+        let totalDl = 0;
+        rels.forEach(rel => {
+          (rel.assets || []).forEach(a => {
+            totalDl += Number(a.download_count || 0);
+          });
+        });
+        dlEl.textContent = totalDl.toLocaleString('ru-RU');
+        const latest = rels.find(r => !r.draft && !r.prerelease) || rels[0];
+        if (latest) {
+          if (latest.tag_name) vEl.textContent = latest.tag_name;
+          if (latest.published_at && dtEl) dtEl.textContent = latest.published_at.slice(0, 10);
+        }
+      }).catch(() => {});
+  }
+
+  // 2. Geneburn OST Mini-Player (strictly opt-in: 0 bytes fetched until user clicks Play)
+  const tracks = [
+    { file: 'track1.ogg',  title: 'Desolated' },
+    { file: 'track2.ogg',  title: 'Prepare for Escape' },
+    { file: 'track3.ogg',  title: 'Frontier' },
+    { file: 'track4.ogg',  title: 'Hostile Illusion' },
+    { file: 'track5.ogg',  title: 'Dark Horizon' },
+    { file: 'track6.ogg',  title: 'Betrayal' },
+    { file: 'track7.ogg',  title: 'The Blood We Spill' },
+    { file: 'track8.ogg',  title: 'Denial' },
+    { file: 'track9.ogg',  title: 'Echoes' },
+    { file: 'track10.ogg', title: 'Rules of Engagement' },
+    { file: 'track11.ogg', title: 'Eclipse' }
+  ];
+  const box = document.getElementById('gt-ost-player');
+  const head = document.getElementById('ost-head');
+  const minBtn = document.getElementById('ost-min-btn');
+  const audio = document.getElementById('ost-audio');
+  const nameEl = document.getElementById('ost-track-name');
+  const subEl = document.getElementById('ost-track-sub');
+  const playBtn = document.getElementById('ost-play');
+  const prevBtn = document.getElementById('ost-prev');
+  const nextBtn = document.getElementById('ost-next');
+  const muteBtn = document.getElementById('ost-mute');
+  const volInp = document.getElementById('ost-vol');
+  const prog = document.getElementById('ost-progress');
+  const progFill = document.getElementById('ost-progress-fill');
+  if (!box || !audio) return;
+
+  let idx = 0;
+  let loadedIdx = -1;
+  try {
+    const sv = parseFloat(localStorage.getItem('gtarkov_ost_vol'));
+    if (!Number.isNaN(sv) && sv >= 0 && sv <= 1) volInp.value = String(sv);
+  } catch (_) {}
+  audio.volume = parseFloat(volInp.value || '0.32');
+
+  function updateUI() {
+    const t = tracks[idx];
+    nameEl.textContent = t.title;
+    subEl.textContent = `Geneburn • ${idx + 1} / ${tracks.length}`;
+    const playing = !audio.paused && !audio.ended;
+    box.classList.toggle('playing', playing);
+    playBtn.textContent = playing ? '❚❚' : '▶';
+    minBtn.textContent = box.classList.contains('collapsed') ? '▲' : '—';
+  }
+  function loadTrack(i, autoPlay) {
+    idx = (i + tracks.length) % tracks.length;
+    const t = tracks[idx];
+    audio.src = './audio/' + t.file;
+    loadedIdx = idx;
+    progFill.style.width = '0%';
+    updateUI();
+    if (autoPlay) {
+      audio.play().then(updateUI).catch(() => {
+        subEl.textContent = 'Превью доступно на GitHub Pages';
+        updateUI();
+      });
+    }
+  }
+  head.addEventListener('click', () => {
+    box.classList.toggle('collapsed');
+    updateUI();
+  });
+  playBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (box.classList.contains('collapsed')) box.classList.remove('collapsed');
+    if (loadedIdx !== idx || !audio.getAttribute('src')) {
+      loadTrack(idx, true);
+      return;
+    }
+    if (audio.paused) {
+      audio.play().then(updateUI).catch(() => {
+        subEl.textContent = 'Превью доступно на GitHub Pages';
+        updateUI();
+      });
+    } else {
+      audio.pause();
+      updateUI();
+    }
+  });
+  prevBtn.addEventListener('click', (e) => { e.stopPropagation(); loadTrack(idx - 1, !audio.paused); });
+  nextBtn.addEventListener('click', (e) => { e.stopPropagation(); loadTrack(idx + 1, !audio.paused); });
+  audio.addEventListener('ended', () => loadTrack(idx + 1, true));
+  audio.addEventListener('play', updateUI);
+  audio.addEventListener('pause', updateUI);
+  audio.addEventListener('timeupdate', () => {
+    if (audio.duration > 0) {
+      progFill.style.width = Math.min(100, (audio.currentTime / audio.duration) * 100).toFixed(1) + '%';
+    }
+  });
+  prog.addEventListener('click', (e) => {
+    if (!audio.duration) return;
+    const r = prog.getBoundingClientRect();
+    const p = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+    audio.currentTime = p * audio.duration;
+  });
+  volInp.addEventListener('input', () => {
+    audio.muted = false;
+    audio.volume = parseFloat(volInp.value || '0.32');
+    muteBtn.textContent = audio.volume === 0 ? '🔇' : '🔊';
+    try { localStorage.setItem('gtarkov_ost_vol', String(audio.volume)); } catch (_) {}
+  });
+  muteBtn.addEventListener('click', () => {
+    audio.muted = !audio.muted;
+    muteBtn.textContent = audio.muted ? '🔇' : '🔊';
+  });
+  updateUI();
 })();
 </script>
 
