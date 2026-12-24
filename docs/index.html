@@ -2105,18 +2105,27 @@
   }
   .ost-btn:hover { background: rgba(34, 54, 70, 0.95); border-color: rgba(182, 222, 250, 0.65); color: #fff; }
   .ost-btn.play {
-    width: 34px;
+    width: 100%;
+    height: 32px;
+    padding: 0 12px;
+    white-space: nowrap;
+    gap: 6px;
     color: #0d141b;
     background: linear-gradient(90deg, #96d6ff, #e6d19a);
     border-color: rgba(190, 226, 250, 0.8);
     font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+  #ost-prev-btn, #ost-next-btn {
+    width: 40px;
+    height: 32px;
+    font-size: 12px;
   }
   .ost-vol {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+    display: block;
     flex: 1;
-    justify-content: flex-end;
+    min-width: 0;
   }
   .ost-vol input[type="range"] {
     width: 78px;
@@ -2134,6 +2143,238 @@
   @media (max-width: 560px) {
     #gt-ost-player { right: 10px; bottom: 10px; width: 256px; }
   }
+
+
+  /* VIDEOS SHOWCASE */
+  .vid-wrap { display: flex; flex-direction: column; gap: 18px; }
+  .vid-card { padding: 14px; border-radius: 6px; overflow: hidden; }
+  .vid-media {
+    position: relative; width: 100%; aspect-ratio: 16 / 9;
+    background: #070908; border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 4px; overflow: hidden;
+  }
+  .vid-media video, .vid-media iframe, .vid-media .vid-poster-img {
+    width: 100%; height: 100%; display: block; border: 0; object-fit: cover;
+  }
+  .vid-play-btn {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(to top, rgba(6,8,7,0.65), rgba(6,8,7,0.22));
+    border: 0; cursor: pointer; transition: background 0.2s ease;
+  }
+  .vid-play-btn:hover { background: rgba(6,8,7,0.18); }
+  .vid-play-ico {
+    width: 78px; height: 54px; border-radius: 8px;
+    background: rgba(16,20,17,0.92); border: 1.5px solid var(--gold);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--gold-hi); font-size: 22px; padding-left: 4px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+    transition: transform 0.18s ease, background 0.18s ease;
+  }
+  .vid-play-btn:hover .vid-play-ico {
+    transform: scale(1.07); background: var(--gold); color: #0c0e0c;
+  }
+  .vid-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-top: 12px;
+  }
+  .vid-meta-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .vid-title {
+    font-family: var(--font-display); font-size: 18px; font-weight: 700;
+    letter-spacing: 0.04em; color: var(--bone, #ece9df);
+  }
+  .vid-sub {
+    font-family: var(--font-mono); font-size: 12px; color: var(--muted, #a7aea2);
+  }
+  .vid-tag {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em;
+    padding: 4px 9px; border-radius: 3px; text-transform: uppercase;
+    border: 1px solid rgba(214,178,98,0.45); color: var(--gold-hi); background: rgba(214,178,98,0.08);
+    text-decoration: none; white-space: nowrap;
+  }
+  .vid-tag-green {
+    border-color: rgba(108,208,138,0.45); color: #8fe6a9; background: rgba(108,208,138,0.08);
+  }
+  .vid-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  @media (max-width: 780px) { .vid-grid { grid-template-columns: 1fr; } }
+
+
+  /* CUSTOM EFT VIDEO PLAYER */
+  .gtv-player {
+    position: relative; width: 100%; aspect-ratio: 16 / 9;
+    background: #070908; border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 4px; overflow: hidden; user-select: none;
+  }
+  .gtv-player:fullscreen, .gtv-player:-webkit-full-screen {
+    border: 0; border-radius: 0; background: #000;
+    width: 100vw; height: 100vh;
+  }
+  .gtv-player video, .gtv-player .gtv-yt-host, .gtv-player .gtv-yt-host iframe, .gtv-player .gtv-poster {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block; border: 0; object-fit: cover;
+  }
+  .gtv-player .gtv-yt-host { pointer-events: none; background: #000; }
+  .gtv-player .gtv-poster { z-index: 2; transition: opacity 0.25s ease; }
+  .gtv-player.started .gtv-poster { opacity: 0; pointer-events: none; }
+  .gtv-shield {
+    position: absolute; inset: 0; z-index: 3; cursor: pointer;
+    background: transparent;
+  }
+  .gtv-big-play {
+    position: absolute; inset: 0; z-index: 4;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(to top, rgba(6,8,7,0.58), rgba(6,8,7,0.16));
+    border: 0; cursor: pointer; transition: opacity 0.22s ease, background 0.2s ease;
+  }
+  .gtv-big-play:hover { background: rgba(6,8,7,0.12); }
+  .gtv-player.playing .gtv-big-play { opacity: 0; pointer-events: none; }
+  .gtv-big-ico {
+    width: 76px; height: 52px; border-radius: 7px;
+    background: rgba(14,18,15,0.92); border: 1.5px solid var(--gold);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--gold-hi); font-size: 21px; padding-left: 4px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.58);
+    transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease;
+  }
+  .gtv-big-play:hover .gtv-big-ico {
+    transform: scale(1.07); background: var(--gold); color: #0c0e0c;
+  }
+  .gtv-player.accent-green .gtv-big-ico { border-color: #6cd08a; color: #8fe6a9; }
+  .gtv-player.accent-green .gtv-big-play:hover .gtv-big-ico { background: #6cd08a; color: #0a100c; }
+  .gtv-controls {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+    padding: 26px 12px 10px;
+    background: linear-gradient(to top, rgba(5,7,6,0.92) 0%, rgba(5,7,6,0.58) 55%, rgba(5,7,6,0) 100%);
+    opacity: 0; transform: translateY(6px); pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .gtv-player.show-ui .gtv-controls,
+  .gtv-player:focus-within .gtv-controls {
+    opacity: 1; transform: translateY(0); pointer-events: auto;
+  }
+  .gtv-player.playing:not(.show-ui) { cursor: none; }
+  .gtv-seek {
+    position: relative; height: 12px; display: flex; align-items: center;
+    cursor: pointer; margin-bottom: 6px;
+  }
+  .gtv-seek-track {
+    position: relative; width: 100%; height: 3px;
+    background: rgba(255,255,255,0.22); border-radius: 2px; overflow: hidden;
+    transition: height 0.14s ease;
+  }
+  .gtv-seek:hover .gtv-seek-track { height: 5px; }
+  .gtv-seek-fill {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+    background: var(--gold-hi, #e5c67a);
+  }
+  .gtv-player.accent-green .gtv-seek-fill { background: #6cd08a; }
+  .gtv-row {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono, monospace); font-size: 11px; color: #e8e5da;
+  }
+  .gtv-btn {
+    background: none; border: 1px solid rgba(255,255,255,0.16); border-radius: 3px;
+    color: #f0ede2; cursor: pointer; width: 30px; height: 26px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; line-height: 1; transition: border-color 0.15s, background 0.15s;
+  }
+  .gtv-btn:hover { border-color: var(--gold); background: rgba(214,178,98,0.16); }
+  .gtv-time { font-variant-numeric: tabular-nums; color: #cfd4c9; white-space: nowrap; }
+  .gtv-spacer { flex: 1; }
+  .gtv-vol {
+    -webkit-appearance: none; appearance: none;
+    width: 74px; height: 3px; border-radius: 2px; cursor: pointer;
+    background: rgba(255,255,255,0.26); outline: none;
+  }
+  .gtv-vol::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--gold-hi, #e5c67a); border: 1px solid #0b0d0b; cursor: pointer;
+  }
+  .gtv-vol::-moz-range-thumb {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--gold-hi, #e5c67a); border: 1px solid #0b0d0b; cursor: pointer;
+  }
+  .gtv-player.accent-green .gtv-vol::-webkit-slider-thumb,
+  .gtv-player.accent-green .gtv-vol::-moz-range-thumb { background: #6cd08a; }
+  .gtv-status-badge {
+    position: absolute; top: 10px; left: 10px; z-index: 4;
+    font-family: var(--font-mono, monospace); font-size: 10px; letter-spacing: 0.08em;
+    padding: 3px 7px; border-radius: 3px; text-transform: uppercase;
+    background: rgba(8,11,9,0.78); border: 1px solid rgba(255,255,255,0.16); color: #dce0d6;
+    opacity: 0; transition: opacity 0.2s ease; pointer-events: none;
+  }
+  .gtv-player.show-ui .gtv-status-badge { opacity: 1; }
+
+  /* OST CUSTOM MINI-PLAYER CONTROLS */
+  .ost-prog-wrap { margin-top: 9px; }
+  .ost-prog {
+    position: relative; height: 12px; display: flex; align-items: center; cursor: pointer;
+  }
+  .ost-prog-track {
+    position: relative; width: 100%; height: 3px;
+    background: rgba(138,182,212,0.22); border-radius: 2px; overflow: hidden;
+  }
+  .ost-prog:hover .ost-prog-track { height: 5px; }
+  .ost-prog-fill {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+    background: #8fd2ff;
+  }
+  .ost-time-row {
+    display: flex; justify-content: space-between; font-size: 10px;
+    color: #8ba0ad; font-variant-numeric: tabular-nums; margin-top: 1px;
+  }
+  .ost-vol-row {
+    display: flex; align-items: center; gap: 7px; margin-top: 8px;
+  }
+  input[type="range"].ost-vol {
+    -webkit-appearance: none; appearance: none;
+    display: block; flex: 1; width: 100%; height: 4px; border-radius: 2px; cursor: pointer;
+    background: rgba(138,182,212,0.32); outline: none; margin: 0; padding: 0; border: 0;
+  }
+  .ost-vol::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 11px; height: 11px; border-radius: 50%;
+    background: #8fd2ff; border: 1px solid #0b1015; cursor: pointer;
+  }
+  .ost-vol::-moz-range-thumb {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: #8fd2ff; border: 1px solid #0b1015; cursor: pointer;
+  }
+  .ost-vol-pct {
+    font-size: 10px; color: #b7dcf6; width: 32px; text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  #ost-yt-hidden {
+    position: fixed; left: -9999px; bottom: 0;
+    width: 200px; height: 200px; opacity: 0; pointer-events: none;
+    overflow: hidden; z-index: -1;
+  }
+  @media (max-width: 560px) {
+    .gtv-vol { width: 52px; }
+    .gtv-big-ico { width: 62px; height: 44px; font-size: 18px; }
+  }
+
+
+  .gtv-q-btn {
+    width: auto; padding: 0 8px; font-family: var(--font-mono, monospace);
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap;
+  }
+  .gtv-q-wrap { position: relative; display: inline-flex; }
+  .gtv-q-menu {
+    position: absolute; right: 0; bottom: 32px; z-index: 8;
+    min-width: 96px; background: rgba(10,13,11,0.96);
+    border: 1px solid rgba(214,178,98,0.45); border-radius: 4px;
+    padding: 4px; display: none; flex-direction: column; gap: 2px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.65);
+  }
+  .gtv-q-menu.open { display: flex; }
+  .gtv-q-opt {
+    background: none; border: 0; color: #dde0d6; text-align: left;
+    font-family: var(--font-mono, monospace); font-size: 11px;
+    padding: 5px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap;
+  }
+  .gtv-q-opt:hover { background: rgba(214,178,98,0.16); color: #fff; }
+  .gtv-q-opt.active { color: var(--gold-hi, #e5c67a); font-weight: 700; }
 
 </style>
 <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=2">
@@ -2159,6 +2400,7 @@ document.documentElement.classList.add('winter-on');
     <nav class="nav-links">
       <a href="#features">Фичи</a>
       <a href="#live-icons">3D-иконки</a>
+      <a href="#videos">Видео</a>
       <a href="#screens">Скриншоты</a>
       <a href="#install">Установка</a>
       <a href="#addons">Аддоны</a>
@@ -2336,6 +2578,115 @@ document.documentElement.classList.add('winter-on');
           <span class="chip">Saiga-12K isp.10</span>
         </div>
         <a href="#screens" style="color:var(--gold-hi);text-decoration:none;font-family:var(--font-display);font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Смотреть превью →</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIDEOS -->
+  <section class="block" id="videos">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">// ГЕЙМПЛЕЙ И ШОУКЕЙСЫ</div>
+        <h2 class="sec-title">Видео</h2>
+      </div>
+      <p class="sec-note">Все 3 ролика играют напрямую с GitHub в нашем EFT-плеере — без YouTube-оверлеев и сброса качества в начале. Только звук игры.</p>
+    </div>
+
+    <div class="vid-wrap">
+      <article class="eft-card vid-card">
+        <div class="gtv-player" data-gtv="html5" data-q-list='[{"label":"1080p60","src":"./video/teaser_1080.mp4"},{"label":"720p","src":"./video/teaser_720.mp4"}]' data-title="GTarkov — Official Teaser">
+          <video playsinline preload="none" poster="./video/teaser_poster.jpg" src="./video/teaser_1080.mp4"></video>
+          <img class="gtv-poster" src="./video/teaser_poster.jpg" alt="GTarkov Official Teaser" loading="lazy">
+          <div class="gtv-status-badge">1080P60 • SFX</div>
+          <div class="gtv-shield" title="Пауза / продолжить"></div>
+          <button type="button" class="gtv-big-play" aria-label="Смотреть GTarkov Official Teaser">
+            <span class="gtv-big-ico">▶</span>
+          </button>
+          <div class="gtv-controls">
+            <div class="gtv-seek"><div class="gtv-seek-track"><div class="gtv-seek-fill"></div></div></div>
+            <div class="gtv-row">
+              <button type="button" class="gtv-btn gtv-play" aria-label="Пуск / пауза">▶</button>
+              <span class="gtv-time">0:00 / 1:02</span>
+              <span class="gtv-spacer"></span>
+              <div class="gtv-q-wrap">
+                <button type="button" class="gtv-btn gtv-q-btn" aria-label="Качество">1080p60</button>
+                <div class="gtv-q-menu" role="menu"></div>
+              </div>
+              <button type="button" class="gtv-btn gtv-mute" aria-label="Звук">🔊</button>
+              <input type="range" class="gtv-vol" min="0" max="100" value="80" aria-label="Громкость">
+              <button type="button" class="gtv-btn gtv-fs" aria-label="На весь экран">⛶</button>
+            </div>
+          </div>
+        </div>
+        <div class="vid-meta">
+          <div class="vid-meta-left">
+            <div class="vid-title">GTarkov — Official Teaser</div>
+            <div class="vid-sub">01:02 • 1080p60 HD • v2.3.0 • cs_office, Milltown, квесты, модификация оружия, медицина, эвакуация</div>
+          </div>
+          <a class="vid-tag" href="https://www.youtube.com/watch?v=psBhTzF2aUE" target="_blank" rel="noopener">YouTube ↗</a>
+        </div>
+      </article>
+
+      <div class="vid-grid">
+        <article class="eft-card vid-card">
+          <div class="gtv-player" data-gtv="html5" data-title="Питание и напитки">
+            <video playsinline preload="none" poster="./video/food_poster.jpg" src="./video/food.mp4"></video>
+            <img class="gtv-poster" src="./video/food_poster.jpg" alt="Питание и напитки" loading="lazy">
+            <div class="gtv-status-badge">SHOWCASE 01 • SFX</div>
+            <div class="gtv-shield" title="Пауза / продолжить"></div>
+            <button type="button" class="gtv-big-play" aria-label="Смотреть Питание и напитки">
+              <span class="gtv-big-ico">▶</span>
+            </button>
+            <div class="gtv-controls">
+              <div class="gtv-seek"><div class="gtv-seek-track"><div class="gtv-seek-fill"></div></div></div>
+              <div class="gtv-row">
+                <button type="button" class="gtv-btn gtv-play" aria-label="Пуск / пауза">▶</button>
+                <span class="gtv-time">0:00 / 2:18</span>
+                <span class="gtv-spacer"></span>
+                <button type="button" class="gtv-btn gtv-mute" aria-label="Звук">🔊</button>
+                <input type="range" class="gtv-vol" min="0" max="100" value="80" aria-label="Громкость">
+                <button type="button" class="gtv-btn gtv-fs" aria-label="На весь экран">⛶</button>
+              </div>
+            </div>
+          </div>
+          <div class="vid-meta">
+            <div class="vid-meta-left">
+              <div class="vid-title">Питание и напитки</div>
+              <div class="vid-sub">02:18 • 18 предметов • только звук игры</div>
+            </div>
+            <span class="vid-tag">SHOWCASE 01</span>
+          </div>
+        </article>
+
+        <article class="eft-card vid-card">
+          <div class="gtv-player accent-green" data-gtv="html5" data-title="Инъекторы и стимуляторы">
+            <video playsinline preload="none" poster="./video/injectors_poster.jpg" src="./video/injectors.mp4"></video>
+            <img class="gtv-poster" src="./video/injectors_poster.jpg" alt="Инъекторы и стимуляторы" loading="lazy">
+            <div class="gtv-status-badge">SHOWCASE 02 • SFX</div>
+            <div class="gtv-shield" title="Пауза / продолжить"></div>
+            <button type="button" class="gtv-big-play" aria-label="Смотреть Инъекторы и стимуляторы">
+              <span class="gtv-big-ico">▶</span>
+            </button>
+            <div class="gtv-controls">
+              <div class="gtv-seek"><div class="gtv-seek-track"><div class="gtv-seek-fill"></div></div></div>
+              <div class="gtv-row">
+                <button type="button" class="gtv-btn gtv-play" aria-label="Пуск / пауза">▶</button>
+                <span class="gtv-time">0:00 / 0:46</span>
+                <span class="gtv-spacer"></span>
+                <button type="button" class="gtv-btn gtv-mute" aria-label="Звук">🔊</button>
+                <input type="range" class="gtv-vol" min="0" max="100" value="80" aria-label="Громкость">
+                <button type="button" class="gtv-btn gtv-fs" aria-label="На весь экран">⛶</button>
+              </div>
+            </div>
+          </div>
+          <div class="vid-meta">
+            <div class="vid-meta-left">
+              <div class="vid-title">Инъекторы и стимуляторы</div>
+              <div class="vid-sub">00:46 • 16 инъекторов + эффекты ЧВК</div>
+            </div>
+            <span class="vid-tag vid-tag-green">SHOWCASE 02</span>
+          </div>
+        </article>
       </div>
     </div>
   </section>
@@ -2737,6 +3088,7 @@ document.documentElement.classList.add('winter-on');
               <li><b>Оптимизация FPS инвентаря</b> (<code>HUB-V5.0</code>): живое размытие по умолчанию выключено (<code>zdf_ti_live_blur 0</code>), <code>O(1)</code> кэш совместимости, <code>weapons.GetStored</code> вместо <code>table.Copy</code> и ускоренный рендер текста.</li>
               <li><b>Связанный сброс магазина (<code>R×2</code>)</b> (<code>HUB-V5.0</code>): перехват сырой перезарядки, синхронизация физического сброса с анимацией (~<code>0.38s</code>) и защита ViewModel от обрыва перезарядки (в т.ч. <code>HK 416A5</code>).</li>
               <li><b>Очистка зомби и меток</b> (<code>HUB-V5.0–V5.1</code>): мгновенная очистка при эвакуации/возврате в хаб и остановка фонового спавна вне активного рейда.</li>
+              <li><b>Видео и OST на сайте (<code>#videos</code>)</b>: все 3 ролика (включая тизер <b>1080p60 / 720p</b>) теперь играют напрямую с GitHub в <b>едином кастомном EFT-плеере</b> с реальным выбором качества и авто-скрытием панели (плюс ссылка на YouTube рядом); <b>OST-плеер Geneburn</b> работает через скрытый YouTube API с громкостью и перемоткой.</li>
             </ul>
           </div>
           <div class="cl-group" data-cl-type="fix">
@@ -4618,8 +4970,9 @@ document.documentElement.classList.add('winter-on');
 </script>
 
 
-<div id="gt-ost-player" class="collapsed" aria-label="OST Geneburn — YouTube">
-  <div class="ost-head" id="ost-head" title="Развернуть / свернуть OST Geneburn (YouTube)">
+<div id="ost-yt-hidden" aria-hidden="true"></div>
+<div id="gt-ost-player" class="collapsed" aria-label="OST Geneburn">
+  <div class="ost-head" id="ost-head" title="Развернуть / свернуть OST Geneburn">
     <span class="ost-head-lbl">
       <span class="ost-eq" aria-hidden="true"><i></i><i></i><i></i></span>
       <span>OST • Geneburn</span>
@@ -4627,26 +4980,90 @@ document.documentElement.classList.add('winter-on');
     <button type="button" class="ost-min-btn" id="ost-min-btn" aria-label="Развернуть плеер">▲</button>
   </div>
   <div class="ost-body">
-    <div class="ost-track" id="ost-track-title">For GTarkov • 11 треков</div>
-    <div class="ost-sub" id="ost-track-sub">YouTube плейлист • Geneburn</div>
-    <div id="ost-embed-slot" style="margin-top:8px;">
-      <button type="button" class="ost-btn play" id="ost-load-btn" style="width:100%;height:32px;letter-spacing:0.06em;">▶ ОТКРЫТЬ ПЛЕЕР (YOUTUBE)</button>
+    <div class="ost-track" id="ost-track-title">Desolated</div>
+    <div class="ost-sub" id="ost-track-sub">Geneburn • 1 / 11 • готов</div>
+
+    <div class="ost-prog-wrap">
+      <div class="ost-prog" id="ost-prog" title="Перемотка">
+        <div class="ost-prog-track"><div class="ost-prog-fill" id="ost-prog-fill"></div></div>
+      </div>
+      <div class="ost-time-row">
+        <span id="ost-cur-time">0:00</span>
+        <span id="ost-dur-time">—:—</span>
+      </div>
     </div>
-    <div class="ost-controls" style="margin-top:8px;grid-template-columns:36px 1fr 36px;">
-      <button type="button" class="ost-btn" id="ost-prev-btn" title="Предыдущий трек">◀◀</button>
-      <select id="ost-track-sel" aria-label="Выбор трека" style="height:30px;background:#0b1015;border:1px solid rgba(138,182,212,0.3);color:#ddeaf6;font-family:var(--mono,monospace);font-size:11px;padding:0 6px;outline:none;cursor:pointer;"></select>
-      <button type="button" class="ost-btn" id="ost-next-btn" title="Следующий трек">▶▶</button>
+
+    <div class="ost-controls" style="margin-top:7px;display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:6px;align-items:center;">
+      <button type="button" class="ost-btn" id="ost-prev-btn" title="Предыдущий трек">⏮</button>
+      <button type="button" class="ost-btn play" id="ost-play-btn" title="Воспроизвести / пауза" style="height:32px;letter-spacing:0.06em;">▶ ИГРАТЬ</button>
+      <button type="button" class="ost-btn" id="ost-next-btn" title="Следующий трек">⏭</button>
+    </div>
+
+    <div class="ost-vol-row">
+      <button type="button" class="ost-btn" id="ost-mute-btn" title="Звук" style="width:28px;height:24px;font-size:11px;flex-shrink:0;">🔊</button>
+      <input type="range" class="ost-vol" id="ost-vol-rng" min="0" max="100" value="45" aria-label="Громкость OST">
+      <span class="ost-vol-pct" id="ost-vol-pct">45%</span>
+    </div>
+
+    <div style="margin-top:8px;">
+      <select id="ost-track-sel" aria-label="Выбор трека" style="width:100%;height:28px;background:#0b1015;border:1px solid rgba(138,182,212,0.3);color:#ddeaf6;font-family:var(--mono,monospace);font-size:11px;padding:0 6px;outline:none;cursor:pointer;"></select>
     </div>
     <div style="display:flex;gap:6px;margin-top:8px;">
-      <a class="ost-btn" style="flex:1;width:auto;text-decoration:none;font-size:10.5px;" href="https://www.youtube.com/playlist?list=PLR8u2dnB7b3Q" target="_blank" rel="noopener">YouTube плейлист ↗</a>
+      <a class="ost-btn" style="flex:1;width:100%;height:30px;text-decoration:none;font-size:10.5px;" href="https://www.youtube.com/playlist?list=PLR8u2dnB7b3Q" target="_blank" rel="noopener">YouTube плейлист ↗</a>
     </div>
-    <div class="ost-hint">Стрим через YouTube • аудиофайлы не хранятся на сайте</div>
+    <div class="ost-hint">Стрим через YouTube API • без оверлеев • без локальных файлов</div>
   </div>
 </div>
+
 <script>
-// === GTARKOV: LIVE GITHUB STATS (#2) & GENEBURN OST MINI-PLAYER (#1) ===
+// === GTARKOV: LIVE GITHUB STATS, SHARED YT API LOADER, CUSTOM EFT VIDEO PLAYERS & OST MINI-PLAYER ===
 (function() {
-  // 1. Live GitHub Stats (stars, total downloads across all releases, latest tag & date)
+  // 0. Helpers
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+  function getSavedVol(key, def) {
+    try {
+      const v = parseInt(localStorage.getItem(key), 10);
+      if (Number.isFinite(v) && v >= 0 && v <= 100) return v;
+    } catch (e) {}
+    return def;
+  }
+  function setSavedVol(key, v) {
+    try { localStorage.setItem(key, String(Math.round(v))); } catch (e) {}
+  }
+
+  // Shared single-load YouTube IFrame API helper
+  const ytQueue = [];
+  let ytLoading = false;
+  function ensureYT(cb) {
+    if (window.YT && typeof window.YT.Player === 'function') { cb(); return; }
+    ytQueue.push(cb);
+    if (ytLoading) return;
+    ytLoading = true;
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function() {
+      if (typeof prev === 'function') try { prev(); } catch (e) {}
+      while (ytQueue.length) {
+        const fn = ytQueue.shift();
+        try { fn(); } catch (e) {}
+      }
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+  }
+
+  // Mutual exclusion registry (pause all other media when one starts)
+  const pausers = [];
+  function pauseOthers(selfId) {
+    pausers.forEach(p => { if (p.id !== selfId) try { p.pause(); } catch (e) {} });
+  }
+
+  // 1. Live GitHub Stats
   const vEl = document.getElementById('gh-stat-ver');
   const dlEl = document.getElementById('gh-stat-dl');
   const stEl = document.getElementById('gh-stat-stars');
@@ -4665,11 +5082,7 @@ document.documentElement.classList.add('winter-on');
       .then(rels => {
         if (!Array.isArray(rels) || !rels.length) return;
         let totalDl = 0;
-        rels.forEach(rel => {
-          (rel.assets || []).forEach(a => {
-            totalDl += Number(a.download_count || 0);
-          });
-        });
+        rels.forEach(rel => { (rel.assets || []).forEach(a => { totalDl += Number(a.download_count || 0); }); });
         dlEl.textContent = totalDl.toLocaleString('ru-RU');
         const latest = rels.find(r => !r.draft && !r.prerelease) || rels[0];
         if (latest) {
@@ -4679,8 +5092,261 @@ document.documentElement.classList.add('winter-on');
       }).catch(() => {});
   }
 
-  // 2. YouTube Playlist OST Embed (PLR8u2dnB7b3Q — 11 tracks, zero local audio, loads strictly on click)
-  const OST_LIST_ID = 'PLR8u2dnB7b3Q';
+  // 2. Custom EFT Video Players (#videos — both YouTube API and HTML5 <video>)
+  const vidVolKey = 'gt_vid_vol';
+  document.querySelectorAll('.gtv-player').forEach((wrap, idx) => {
+    const selfId = 'vid_' + idx;
+    const mode = wrap.getAttribute('data-gtv');
+    const shield = wrap.querySelector('.gtv-shield');
+    const bigPlay = wrap.querySelector('.gtv-big-play');
+    const playBtn = wrap.querySelector('.gtv-play');
+    const timeEl = wrap.querySelector('.gtv-time');
+    const seekWrap = wrap.querySelector('.gtv-seek');
+    const seekFill = wrap.querySelector('.gtv-seek-fill');
+    const muteBtn = wrap.querySelector('.gtv-mute');
+    const volRng = wrap.querySelector('.gtv-vol');
+    const fsBtn = wrap.querySelector('.gtv-fs');
+
+    let vol = getSavedVol(vidVolKey, 80);
+    let muted = false;
+    let playing = false;
+    let hideTimer = null;
+    let ytPlayer = null;
+    let ytReady = false;
+    let ytTimer = null;
+    let htmlVid = wrap.querySelector('video');
+
+    volRng.value = String(vol);
+    function syncVolUI() {
+      muteBtn.textContent = (muted || vol === 0) ? '🔇' : (vol < 45 ? '🔉' : '🔊');
+      volRng.value = String(muted ? 0 : vol);
+    }
+    syncVolUI();
+
+    function applyVol() {
+      // Real quality switcher (teaser_1080.mp4 / teaser_720.mp4 — preserves position & play state!)
+    const qRaw = wrap.getAttribute('data-q-list');
+    const qBtn = wrap.querySelector('.gtv-q-btn');
+    const qMenu = wrap.querySelector('.gtv-q-menu');
+    const badgeEl = wrap.querySelector('.gtv-status-badge');
+    if (htmlVid && qRaw && qBtn && qMenu) {
+      let qList = [];
+      try { qList = JSON.parse(qRaw) || []; } catch (e) {}
+      let qIdx = 0;
+      const savedQ = (() => { try { return localStorage.getItem('gt_teaser_q') || ''; } catch (e) { return ''; } })();
+      const found = qList.findIndex(item => item.label === savedQ);
+      if (found >= 0) {
+        qIdx = found;
+        htmlVid.src = qList[qIdx].src;
+      }
+      function renderQMenu() {
+        qBtn.textContent = qList[qIdx].label;
+        if (badgeEl) badgeEl.textContent = qList[qIdx].label.toUpperCase() + ' • SFX';
+        qMenu.innerHTML = '';
+        qList.forEach((item, i) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'gtv-q-opt' + (i === qIdx ? ' active' : '');
+          b.textContent = (i === qIdx ? '✓ ' : '') + item.label;
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            qMenu.classList.remove('open');
+            if (i === qIdx) return;
+            const wasPlaying = !htmlVid.paused;
+            const curT = htmlVid.currentTime || 0;
+            const rate = htmlVid.playbackRate || 1;
+            qIdx = i;
+            try { localStorage.setItem('gt_teaser_q', item.label); } catch (er) {}
+            renderQMenu();
+            const onReady = () => {
+              htmlVid.removeEventListener('loadedmetadata', onReady);
+              try { htmlVid.currentTime = Math.min(curT, Math.max(0, (htmlVid.duration || curT) - 0.1)); } catch (er) {}
+              htmlVid.playbackRate = rate;
+              applyVol();
+              if (wasPlaying) htmlVid.play().catch(() => {});
+            };
+            htmlVid.addEventListener('loadedmetadata', onReady);
+            htmlVid.src = item.src;
+            htmlVid.load();
+          });
+          qMenu.appendChild(b);
+        });
+      }
+      if (qList.length) {
+        renderQMenu();
+        qBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          qMenu.classList.toggle('open');
+          showUI();
+        });
+        document.addEventListener('click', () => qMenu.classList.remove('open'));
+        wrap.addEventListener('mouseleave', () => qMenu.classList.remove('open'));
+      }
+    }
+
+    if (htmlVid) {
+        htmlVid.volume = vol / 100;
+        htmlVid.muted = muted;
+      }
+      if (ytPlayer && ytReady) {
+        try {
+          if (muted) ytPlayer.mute(); else ytPlayer.unMute();
+          ytPlayer.setVolume(vol);
+        } catch (e) {}
+      }
+      syncVolUI();
+    }
+    function setPlayState(on) {
+      playing = on;
+      wrap.classList.toggle('playing', on);
+      if (playBtn) playBtn.textContent = on ? '⏸' : '▶';
+      if (on) {
+        wrap.classList.add('started');
+        pauseOthers(selfId);
+        scheduleHide();
+      } else {
+        clearTimeout(hideTimer);
+        wrap.classList.add('show-ui');
+      }
+    }
+    function showUI() {
+      wrap.classList.add('show-ui');
+      scheduleHide();
+    }
+    function scheduleHide() {
+      clearTimeout(hideTimer);
+      if (!playing) return;
+      hideTimer = setTimeout(() => { wrap.classList.remove('show-ui'); }, 1700);
+    }
+    function updateProg(cur, dur) {
+      const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+      seekFill.style.width = pct.toFixed(2) + '%';
+      timeEl.textContent = fmtTime(cur) + ' / ' + (dur > 0 ? fmtTime(dur) : '—:—');
+    }
+
+    function pauseSelf() {
+      if (htmlVid && !htmlVid.paused) htmlVid.pause();
+      if (ytPlayer && ytReady) try { ytPlayer.pauseVideo(); } catch (e) {}
+    }
+    pausers.push({ id: selfId, pause: pauseSelf });
+
+    function togglePlay() {
+      if (mode === 'html5' && htmlVid) {
+        applyVol();
+        if (htmlVid.paused) htmlVid.play().catch(() => {});
+        else htmlVid.pause();
+        return;
+      }
+      // YouTube IFrame API (lazy load on first click)
+      if (!ytPlayer) {
+        const host = wrap.querySelector('.gtv-yt-host');
+        const target = document.createElement('div');
+        host.innerHTML = '';
+        host.appendChild(target);
+        const vidId = wrap.getAttribute('data-yt-id');
+        wrap.classList.add('started');
+        pauseOthers(selfId);
+        ensureYT(() => {
+          ytPlayer = new YT.Player(target, {
+            videoId: vidId,
+            playerVars: {
+              autoplay: 1, controls: 0, rel: 0, modestbranding: 1,
+              iv_load_policy: 3, disablekb: 1, fs: 0, playsinline: 1,
+              origin: location.origin
+            },
+            events: {
+              onReady: () => {
+                ytReady = true;
+                applyVol();
+                try { ytPlayer.playVideo(); } catch (e) {}
+                clearInterval(ytTimer);
+                ytTimer = setInterval(() => {
+                  if (!ytPlayer || !ytReady) return;
+                  try { updateProg(ytPlayer.getCurrentTime(), ytPlayer.getDuration()); } catch (e) {}
+                }, 250);
+              },
+              onStateChange: (ev) => {
+                if (ev.data === 1) setPlayState(true);
+                else if (ev.data === 2) setPlayState(false);
+                else if (ev.data === 0) {
+                  setPlayState(false);
+                  try { ytPlayer.seekTo(0, true); updateProg(0, ytPlayer.getDuration()); } catch (e) {}
+                }
+              }
+            }
+          });
+        });
+        return;
+      }
+      if (!ytReady) return;
+      if (playing) ytPlayer.pauseVideo();
+      else { applyVol(); ytPlayer.playVideo(); }
+    }
+
+    if (htmlVid) {
+      htmlVid.addEventListener('play', () => setPlayState(true));
+      htmlVid.addEventListener('pause', () => setPlayState(false));
+      htmlVid.addEventListener('ended', () => { setPlayState(false); updateProg(0, htmlVid.duration); });
+      htmlVid.addEventListener('timeupdate', () => updateProg(htmlVid.currentTime, htmlVid.duration));
+      htmlVid.addEventListener('loadedmetadata', () => updateProg(htmlVid.currentTime, htmlVid.duration));
+    }
+
+    bigPlay.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+    playBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+    shield.addEventListener('click', () => { togglePlay(); showUI(); });
+    shield.addEventListener('dblclick', () => fsBtn.click());
+
+    seekWrap.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = seekWrap.getBoundingClientRect();
+      const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      if (htmlVid && htmlVid.duration > 0) {
+        htmlVid.currentTime = frac * htmlVid.duration;
+        updateProg(htmlVid.currentTime, htmlVid.duration);
+      } else if (ytPlayer && ytReady) {
+        const d = ytPlayer.getDuration();
+        if (d > 0) { ytPlayer.seekTo(frac * d, true); updateProg(frac * d, d); }
+      }
+      showUI();
+    });
+
+    muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      muted = !muted;
+      if (!muted && vol === 0) { vol = 50; setSavedVol(vidVolKey, vol); }
+      applyVol();
+      showUI();
+    });
+    volRng.addEventListener('input', (e) => {
+      e.stopPropagation();
+      vol = parseInt(volRng.value, 10) || 0;
+      muted = (vol === 0);
+      setSavedVol(vidVolKey, vol);
+      applyVol();
+      showUI();
+    });
+    fsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document);
+      } else {
+        (wrap.requestFullscreen || wrap.webkitRequestFullscreen || (() => {})).call(wrap);
+      }
+      showUI();
+    });
+
+    // Clean auto-hide on mouse leave (zero lingering overlay!)
+    wrap.addEventListener('mousemove', showUI);
+    wrap.addEventListener('mouseenter', showUI);
+    wrap.addEventListener('mouseleave', () => {
+      clearTimeout(hideTimer);
+      if (playing) wrap.classList.remove('show-ui');
+    });
+    wrap.addEventListener('touchstart', showUI, { passive: true });
+  });
+
+  // 3. Geneburn OST — Hidden YouTube IFrame API Player (full volume control, 0 YT overlay on widget!)
   const OST_TRACKS = [
     { id: 'CMKuhNXF3ws', title: 'Desolated' },
     { id: '00xprBmokcI', title: 'Prepare for Escape' },
@@ -4694,67 +5360,180 @@ document.documentElement.classList.add('winter-on');
     { id: 'LDQEqhZ0TQc', title: 'Rules of Engagement' },
     { id: 'UxHruHuWKt4', title: 'Eclipse' }
   ];
+  const ostVolKey = 'gt_ost_vol';
   const box = document.getElementById('gt-ost-player');
   const head = document.getElementById('ost-head');
   const minBtn = document.getElementById('ost-min-btn');
-  const slot = document.getElementById('ost-embed-slot');
   const sel = document.getElementById('ost-track-sel');
+  const playBtn = document.getElementById('ost-play-btn');
   const prevBtn = document.getElementById('ost-prev-btn');
   const nextBtn = document.getElementById('ost-next-btn');
+  const muteBtn = document.getElementById('ost-mute-btn');
+  const volRng = document.getElementById('ost-vol-rng');
+  const volPct = document.getElementById('ost-vol-pct');
+  const prog = document.getElementById('ost-prog');
+  const progFill = document.getElementById('ost-prog-fill');
+  const curTimeEl = document.getElementById('ost-cur-time');
+  const durTimeEl = document.getElementById('ost-dur-time');
   const titleEl = document.getElementById('ost-track-title');
   const subEl = document.getElementById('ost-track-sub');
-  if (box && head && slot && sel) {
+  const hiddenHost = document.getElementById('ost-yt-hidden');
+
+  if (box && head && sel && playBtn && hiddenHost) {
     let cur = 0;
-    let mounted = false;
+    let vol = getSavedVol(ostVolKey, 45);
+    let muted = false;
+    let playing = false;
+    let ostPlayer = null;
+    let ostReady = false;
+    let tickTimer = null;
+
     OST_TRACKS.forEach((t, i) => {
       const opt = document.createElement('option');
       opt.value = String(i);
       opt.textContent = `${String(i + 1).padStart(2, '0')} · ${t.title}`;
       sel.appendChild(opt);
     });
+
     function syncMin() {
       if (minBtn) minBtn.textContent = box.classList.contains('collapsed') ? '▲' : '—';
     }
-    function updateMeta() {
+    function syncVolUI() {
+      const eff = muted ? 0 : vol;
+      if (volRng) volRng.value = String(eff);
+      if (volPct) volPct.textContent = eff + '%';
+      if (muteBtn) muteBtn.textContent = eff === 0 ? '🔇' : (eff < 45 ? '🔉' : '🔊');
+    }
+    function applyVol() {
+      if (ostPlayer && ostReady) {
+        try {
+          if (muted) ostPlayer.mute(); else ostPlayer.unMute();
+          ostPlayer.setVolume(vol);
+        } catch (e) {}
+      }
+      syncVolUI();
+    }
+    function updateMeta(statusTxt) {
       const t = OST_TRACKS[cur];
       sel.value = String(cur);
       if (titleEl) titleEl.textContent = t.title;
-      if (subEl) subEl.textContent = `Geneburn • ${cur + 1} / ${OST_TRACKS.length} • YouTube`;
+      if (subEl) subEl.textContent = `Geneburn • ${cur + 1} / ${OST_TRACKS.length}` + (statusTxt ? ` • ${statusTxt}` : '');
     }
-    function mountPlayer(idx, auto) {
-      cur = (idx + OST_TRACKS.length) % OST_TRACKS.length;
-      updateMeta();
-      mounted = true;
-      box.style.width = '340px';
-      box.classList.remove('collapsed');
-      syncMin();
-      slot.innerHTML = '';
-      const t = OST_TRACKS[cur];
-      const ifr = document.createElement('iframe');
-      ifr.width = '100%';
-      ifr.height = '192';
-      ifr.frameBorder = '0';
-      ifr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-      ifr.allowFullscreen = true;
-      ifr.referrerPolicy = 'strict-origin-when-cross-origin';
-      ifr.title = `Geneburn — ${t.title}`;
-      ifr.style.cssText = 'display:block;border:1px solid rgba(138,182,212,0.3);background:#000;';
-      ifr.src = `https://www.youtube-nocookie.com/embed/${t.id}?list=${OST_LIST_ID}&index=${cur + 1}&autoplay=${auto ? 1 : 0}&rel=0&modestbranding=1`;
-      slot.appendChild(ifr);
+    function setPlayUI(on) {
+      playing = on;
+      box.classList.toggle('playing', on);
+      playBtn.textContent = on ? '⏸ ПАУЗА' : '▶ ИГРАТЬ';
     }
-    head.addEventListener('click', () => {
-      box.classList.toggle('collapsed');
-      syncMin();
+    function updateProg() {
+      if (!ostPlayer || !ostReady) return;
+      try {
+        const c = ostPlayer.getCurrentTime() || 0;
+        const d = ostPlayer.getDuration() || 0;
+        progFill.style.width = (d > 0 ? Math.min(100, (c / d) * 100) : 0).toFixed(2) + '%';
+        curTimeEl.textContent = fmtTime(c);
+        durTimeEl.textContent = d > 0 ? fmtTime(d) : '—:—';
+      } catch (e) {}
+    }
+
+    pausers.push({
+      id: 'ost',
+      pause: () => { if (ostPlayer && ostReady) try { ostPlayer.pauseVideo(); } catch (e) {} }
     });
-    const loadBtn = document.getElementById('ost-load-btn');
-    if (loadBtn) loadBtn.addEventListener('click', (e) => { e.stopPropagation(); mountPlayer(cur, true); });
-    sel.addEventListener('change', () => mountPlayer(parseInt(sel.value, 10) || 0, true));
-    if (prevBtn) prevBtn.addEventListener('click', () => { if (mounted) mountPlayer(cur - 1, true); else { cur = (cur - 1 + OST_TRACKS.length) % OST_TRACKS.length; updateMeta(); } });
-    if (nextBtn) nextBtn.addEventListener('click', () => { if (mounted) mountPlayer(cur + 1, true); else { cur = (cur + 1) % OST_TRACKS.length; updateMeta(); } });
+
+    function loadTrack(idx, autoPlay) {
+      cur = (idx + OST_TRACKS.length) % OST_TRACKS.length;
+      const t = OST_TRACKS[cur];
+      updateMeta(autoPlay ? 'загрузка...' : 'готов');
+      progFill.style.width = '0%';
+      curTimeEl.textContent = '0:00';
+      durTimeEl.textContent = '—:—';
+      if (autoPlay) pauseOthers('ost');
+
+      if (!ostPlayer) {
+        const target = document.createElement('div');
+        hiddenHost.innerHTML = '';
+        hiddenHost.appendChild(target);
+        ensureYT(() => {
+          ostPlayer = new YT.Player(target, {
+            height: '200',
+            width: '200',
+            videoId: t.id,
+            playerVars: {
+              autoplay: autoPlay ? 1 : 0, controls: 0, rel: 0,
+              modestbranding: 1, playsinline: 1, origin: location.origin
+            },
+            events: {
+              onReady: () => {
+                ostReady = true;
+                applyVol();
+                if (autoPlay) try { ostPlayer.playVideo(); } catch (e) {}
+                clearInterval(tickTimer);
+                tickTimer = setInterval(updateProg, 350);
+              },
+              onStateChange: (ev) => {
+                if (ev.data === 1) { setPlayUI(true); updateMeta('играет'); }
+                else if (ev.data === 2) { setPlayUI(false); updateMeta('пауза'); }
+                else if (ev.data === 3) { updateMeta('буферизация...'); }
+                else if (ev.data === 0) { loadTrack(cur + 1, true); }
+              },
+              onError: () => {
+                updateMeta('ошибка трека');
+                setPlayUI(false);
+              }
+            }
+          });
+        });
+        return;
+      }
+      if (!ostReady) return;
+      try {
+        applyVol();
+        if (autoPlay) ostPlayer.loadVideoById(t.id);
+        else ostPlayer.cueVideoById(t.id);
+      } catch (e) {}
+    }
+
+    head.addEventListener('click', () => { box.classList.toggle('collapsed'); syncMin(); });
+    playBtn.addEventListener('click', () => {
+      if (!ostPlayer) { loadTrack(cur, true); return; }
+      if (!ostReady) return;
+      if (playing) ostPlayer.pauseVideo();
+      else { pauseOthers('ost'); applyVol(); ostPlayer.playVideo(); }
+    });
+    prevBtn.addEventListener('click', () => { if (ostPlayer) loadTrack(cur - 1, true); else { cur = (cur - 1 + OST_TRACKS.length) % OST_TRACKS.length; updateMeta('готов'); } });
+    nextBtn.addEventListener('click', () => { if (ostPlayer) loadTrack(cur + 1, true); else { cur = (cur + 1) % OST_TRACKS.length; updateMeta('готов'); } });
+    sel.addEventListener('change', () => loadTrack(parseInt(sel.value, 10) || 0, true));
+
+    if (volRng) {
+      volRng.addEventListener('input', () => {
+        vol = parseInt(volRng.value, 10) || 0;
+        muted = (vol === 0);
+        setSavedVol(ostVolKey, vol);
+        applyVol();
+      });
+    }
+    if (muteBtn) {
+      muteBtn.addEventListener('click', () => {
+        muted = !muted;
+        if (!muted && vol === 0) { vol = 45; setSavedVol(ostVolKey, vol); }
+        applyVol();
+      });
+    }
+    if (prog) {
+      prog.addEventListener('click', (e) => {
+        if (!ostPlayer || !ostReady) return;
+        const rect = prog.getBoundingClientRect();
+        const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+        const d = ostPlayer.getDuration() || 0;
+        if (d > 0) { ostPlayer.seekTo(frac * d, true); updateProg(); }
+      });
+    }
+
+    syncVolUI();
+    updateMeta('готов');
     syncMin();
   }
 })();
 </script>
-
 </body>
 </html>
