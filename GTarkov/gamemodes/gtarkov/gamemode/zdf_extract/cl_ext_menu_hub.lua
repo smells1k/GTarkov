@@ -61,7 +61,8 @@ local mapSelected = nil
 function E.RaiseHubBottomBar()
     if IsValid(bottomBar) and bottomBar:IsVisible() then
         bottomBar:SetZPos(55)
-        bottomBar:MoveToFront()
+        if bottomBar.SetPopupStayAtBack then bottomBar:SetPopupStayAtBack(true) end
+        if not E._ChatIsOpen then bottomBar:MoveToFront() end
     end
 end
 
@@ -82,8 +83,9 @@ local function anyOtherUIOpen()
     return false
 end
 
--- Временно прячем зелёный силуэт TarkovHealth, пока игрок в главном меню хаба
+-- Временно прячем зелёный силуэт TarkovHealth (делегируется в cl_ext_sharktonic.lua если загружен)
 local function setTHHudHidden(hide)
+    if E.Sharktonic and E.Sharktonic.ShouldHide then return end
     local cv = GetConVar("tarkov_health_hud_mode")
     if not cv then return end
     if hide then
@@ -691,6 +693,7 @@ local function createBottomBar()
     bar:SetPos(0, ScrH() - E.HUB_BAR_H)
     bar:SetZPos(55)
     bar:MakePopup()
+    if bar.SetPopupStayAtBack then bar:SetPopupStayAtBack(true) end
     bar:SetKeyboardInputEnabled(false)
     bar:SetMouseInputEnabled(true)
     bar.Paint = function(_, bw, bh)
@@ -1009,8 +1012,10 @@ local function createHubPanel()
     f:SetPos(0, 0)
     f:SetZPos(10)
     f:MakePopup()
+    if f.SetPopupStayAtBack then f:SetPopupStayAtBack(true) end
     f:SetKeyboardInputEnabled(false) -- пропускает Escape / Tab / H / ~
     f:SetMouseInputEnabled(true)
+    E._HubPanel = f
     f._lastFrame = RealTime()
 
     -- ───────────────────────────────────────────────────────────
@@ -1341,7 +1346,7 @@ local function createHubPanel()
             y = y + 30
         end
 
-        draw.SimpleText("Настройки рейда: gtarkov_set в консоли", "ZDFHub.Micro", w * 0.5, h - 76, Color(142, 148, 136), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("Меню и звук: gtarkov_set в консоли", "ZDFHub.Micro", w * 0.5, h - 76, Color(142, 148, 136), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
 
     deployBtn = vgui.Create("DButton", brief)
@@ -1603,9 +1608,9 @@ local function createHubPanel()
             draw.SimpleText("GTARKOV", "ZDFHub.Title", w * 0.5, ly + dh * 0.5, Color(235, 235, 224), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
-        -- 2. Оранжевая плашка «В разработке» + напоминание про настройку gtarkov_set
+        -- 2. Оранжевая плашка «В разработке» + напоминание о правилах хардкора
         local banTitle = "Внимание! Проект GTarkov всё ещё находится в разработке."
-        local banSub   = "Часть механик дорабатывается. Перед рейдом настройте режим под себя: gtarkov_set в консоли!"
+        local banSub   = "Жёсткий хардкор EFT: при смерти теряется всё кроме подсумка и схрона. gtarkov_set — меню и звук."
         surface.SetFont("ZDFHub.BannerTitle")
         local btw1 = surface.GetTextSize(banTitle)
         surface.SetFont("ZDFHub.BannerSub")
@@ -1636,7 +1641,7 @@ local function createHubPanel()
 
         -- 3. Микро-строка версии/карты над нижним баром (без F4!)
         local isBunk = E.IsBunkerMap and E.IsBunkerMap() or false
-        local verLine = string.format("GTarkov 0.1  •  %s%s  •  [TAB] Инвентарь  •  [H] Здоровье  •  gtarkov_set — настройки",
+        local verLine = string.format("GTarkov 0.1  •  %s%s  •  [TAB] Инвентарь  •  [H] Здоровье  •  gtarkov_set — меню и звук",
             string.upper(game.GetMap()), isBunk and " (БУНКЕР)" or "")
         draw.SimpleText(verLine, "ZDFHub.Micro", 14, h - 16, Color(168, 174, 162, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
@@ -1710,6 +1715,7 @@ hook.Add("Think", "ZDF_Ext_MenuHubThink", function()
             if not bottomBar:IsVisible() then
                 bottomBar:SetVisible(true)
                 bottomBar:MakePopup()
+                if bottomBar.SetPopupStayAtBack then bottomBar:SetPopupStayAtBack(true) end
                 bottomBar:SetKeyboardInputEnabled(false)
                 bottomBar:SetMouseInputEnabled(true)
                 E.RaiseHubBottomBar()
@@ -1742,6 +1748,7 @@ hook.Add("Think", "ZDF_Ext_MenuHubThink", function()
             if not hubPanel:IsVisible() then
                 hubPanel:SetVisible(true)
                 hubPanel:MakePopup()
+                if hubPanel.SetPopupStayAtBack then hubPanel:SetPopupStayAtBack(true) end
                 hubPanel:SetKeyboardInputEnabled(false)
                 hubPanel:SetMouseInputEnabled(true)
                 hubPanel:InvalidateLayout(true)

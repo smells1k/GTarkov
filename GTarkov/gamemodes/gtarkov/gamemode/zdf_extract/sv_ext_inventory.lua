@@ -526,8 +526,8 @@ function E.SpawnWorldItem(pos, vel, item, dropper)
     return ent
 end
 
-function E.SpawnLootBag(pos, title, itemsList)
-    local grid = G.NewGrid(6, 6)
+function E.SpawnLootBag(pos, title, itemsList, cols, rows)
+    local grid = G.NewGrid(math.max(4, tonumber(cols) or 6), math.max(4, tonumber(rows) or 6))
     local placed = 0
     for _, it in ipairs(itemsList or {}) do
         if it and E.GetDef(it.id) then
@@ -1201,6 +1201,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
                 h = prof[slotId].h,
                 layoutId = prof[slotId].layoutId,
                 isPouch = prof[slotId].isPouch,
+                allowAll = prof[slotId].allowAll,
                 kind = slotId,
                 items = prevItems,
             }
@@ -1214,7 +1215,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
                 -- Откат если старая вещь не помещается обратно
                 if incomingInner then
                     local sp = E.GetContainerSpec and E.GetContainerSpec(it.id) or nil
-                    it.inner = { w = sp and sp.gridW or 0, h = sp and sp.gridH or 0, layoutId = sp and sp.layoutId, isPouch = sp and sp.isPouch, kind = slotId, items = incomingInner }
+                    it.inner = { w = sp and sp.gridW or 0, h = sp and sp.gridH or 0, layoutId = sp and sp.layoutId, isPouch = sp and sp.isPouch, allowAll = sp and sp.allowAll, kind = slotId, items = incomingInner }
                 end
                 prev.inner = nil
                 prof.equip[slotId] = prev
@@ -1496,11 +1497,14 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         E.SyncPlayer(ply)
 
     elseif act == "quickmove" then
-        local fromName = net.ReadString()
-        local uid      = net.ReadString()
-        local inBunker = E.IsSafeHub(ply)
-        local cont = E.OpenContainers[ply]
-        local hasCont = cont and IsValid(cont.ent) and cont.grid ~= nil
+        local fromName   = net.ReadString()
+        local uid        = net.ReadString()
+        local targetHint = net.ReadString() or ""
+        local hasHintCase = string.StartWith(targetHint, "case:") and #targetHint > 5
+        local hintCaseUid = hasHintCase and string.sub(targetHint, 6) or nil
+        local inBunker   = E.IsSafeHub(ply)
+        local cont       = E.OpenContainers[ply]
+        local hasCont    = cont and IsValid(cont.ent) and cont.grid ~= nil
 
         local function tryPlaceInGrid(targetName, itObj)
             local tg = E.GetGridFor(ply, targetName)
@@ -1549,20 +1553,42 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
                 return
             end
             local targets = {}
-            if hasCont then targets[#targets + 1] = "container" end
-            if inBunker then targets[#targets + 1] = "stash" end
-            targets[#targets + 1] = "backpack"
-            targets[#targets + 1] = "rig"
-            targets[#targets + 1] = "pockets"
+            local hintFailMsg = nil
+            if hasHintCase then
+                if it.uid == hintCaseUid or (it.inner and G.HasUidInside and G.HasUidInside(it.inner, hintCaseUid)) then
+                    E.Notify(ply, "Нельзя положить контейнер внутрь самого себя!", "err")
+                    return
+                end
+                local htg = E.GetGridFor(ply, targetHint)
+                if htg and htg.caseId and E.IsCaseItem and E.IsCaseItem(it.id) then
+                    E.Notify(ply, "Нельзя класть кейс внутрь другого кейса!", "err")
+                    return
+                end
+                targets = { targetHint }
+                hintFailMsg = "Не помещается или не подходит для открытого контейнера!"
+            else
+                if hasCont then targets[#targets + 1] = "container" end
+                if inBunker then targets[#targets + 1] = "stash" end
+                targets[#targets + 1] = "backpack"
+                targets[#targets + 1] = "rig"
+                targets[#targets + 1] = "pockets"
+            end
             local placedName = nil
             for _, tn in ipairs(targets) do
                 if tn ~= slotId then
-                    local ok = tryPlaceInGrid(tn, it)
+                    local ok, why = tryPlaceInGrid(tn, it)
                     if ok then placedName = tn; break end
+                    if hasHintCase then
+                        if why == "case_deny" or why == "pouch_deny" or why == "rig_deny" then
+                            hintFailMsg = "Этот предмет нельзя положить в открытый контейнер!"
+                        elseif why == "no_space" then
+                            hintFailMsg = "В открытом контейнере нет свободного места!"
+                        end
+                    end
                 end
             end
             if not placedName then
-                E.Notify(ply, "Нет свободного места для снятия!", "err")
+                E.Notify(ply, hintFailMsg or "Нет свободного места для снятия!", "err")
                 return
             end
             if E.CaptureWeaponClips then E.CaptureWeaponClips(ply) end
@@ -1598,8 +1624,27 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         local isCombatUtility = (d.cat == "mag" or d.cat == "ammo" or d.cat == "med" or d.isGrenade)
         local targets = {}
         local allowAutoEquip = false
+        local hintFailMsg = nil
 
-        if fromName == "container" or fromName == "stash" then
+        -- Если открыто окно хранилища (кейс/рюкзак/разгрузка) и кликнули ВНЕ него:
+        -- Shift+ЛКМ кидает предмет СТРОГО только в это выбранное окно!
+        if hasHintCase and fromName ~= targetHint then
+            if it.uid == hintCaseUid or (it.inner and G.HasUidInside and G.HasUidInside(it.inner, hintCaseUid)) then
+                E.Notify(ply, "Нельзя положить контейнер внутрь самого себя!", "err")
+                return
+            end
+            local htg = E.GetGridFor(ply, targetHint)
+            if not htg or htg.w <= 0 then
+                E.Notify(ply, "Открытый контейнер недоступен!", "err")
+                return
+            end
+            if htg.caseId and E.IsCaseItem and E.IsCaseItem(it.id) then
+                E.Notify(ply, "Нельзя класть кейс внутрь другого кейса!", "err")
+                return
+            end
+            targets = { targetHint }
+            hintFailMsg = "В открытом контейнере нет свободного места!"
+        elseif fromName == "container" or fromName == "stash" then
             allowAutoEquip = true
             if isCombatUtility then
                 targets = { "rig", "pockets", "backpack" }
@@ -1643,6 +1688,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         end
 
         local movedTo, partial = nil, false
+        local lastWhy = nil
         local origAmt = math.max(1, math.floor(tonumber(it.amt) or 1))
         for _, tn in ipairs(targets) do
             local tg = E.GetGridFor(ply, tn)
@@ -1653,11 +1699,20 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
                     partial = (why == "partial")
                     break
                 end
+                lastWhy = why
             end
         end
 
         if not movedTo then
-            E.Notify(ply, "Нет свободного места!", "err")
+            if hasHintCase and fromName ~= targetHint then
+                if lastWhy == "case_deny" or lastWhy == "pouch_deny" or lastWhy == "rig_deny" then
+                    E.Notify(ply, "Этот предмет нельзя положить в открытый контейнер!", "err")
+                else
+                    E.Notify(ply, hintFailMsg or "В открытом контейнере нет свободного места!", "err")
+                end
+            else
+                E.Notify(ply, "Нет свободного места!", "err")
+            end
             return
         end
         if not partial then
@@ -1753,7 +1808,11 @@ timer.Create("ZDF_Ext_StaminaHunger", 0.5, 0, function()
                     local thDrainMul = thOn and math.Clamp(ply:GetNW2Float("th_stam_drain", 1) or 1, 0.5, 3.0) or 1.0
                     local thRegenMul = thOn and math.Clamp(ply:GetNW2Float("th_stam_regen", 1) or 1, 0, 2.5) or 1.0
                     local thStamRate = thOn and (ply:GetNW2Float("tm_stam_rate", 0) or 0) or 0
-                    if sprinting then
+                    local useSkMove = (E.Sharktonic and E.Sharktonic.UseSharktonicMovement and E.Sharktonic.UseSharktonicMovement()) or false
+                    if useSkMove then
+                        -- Стамина и скорость отданы Tarkov Movement (zdf_movement_source = sharktonic)
+                        prof.stamina = maxStam
+                    elseif sprinting then
                         local drain = 4.5 * (1 + math.max(0, wi.frac - 0.5) * 1.4) * thDrainMul
                         prof.stamina = math.max(0, (prof.stamina or maxStam) - drain)
                     else

@@ -6,8 +6,8 @@ local FLAGS = FCVAR_ARCHIVE + FCVAR_REPLICATED + FCVAR_NOTIFY
 local FLAGS_R = FCVAR_ARCHIVE + FCVAR_REPLICATED
 
 E.CV = {
-    -- Режим потерь при смерти в вылазке: 0 = без потерь, 1 = мягкий (только рюкзак), 2 = хардкор (всё, кроме схрона)
-    deathMode      = CreateConVar("zdf_raid_death_mode",     "2",     FLAGS,   "0=без потерь, 1=теряется только рюкзак, 2=хардкор (теряется всё из рейда)", 0, 2),
+    -- Режим потерь при смерти в вылазке: всегда хардкор EFT (теряется всё, кроме защищённого подсумка и схрона)
+    deathMode      = CreateConVar("zdf_raid_death_mode",     "2",     FLAGS,   "Зафиксировано: 2=хардкор (теряется всё кроме подсумка)", 2, 2),
     keepMoney      = CreateConVar("zdf_raid_keep_money",     "1",     FLAGS_R, "1=сохранять деньги при смерти даже в хардкоре, 0=терять", 0, 1),
     raidTimer      = CreateConVar("zdf_raid_timer",          "900",   FLAGS_R, "Таймер вылазки в секундах (0=без лимита)", 0, 3600),
     extractTime    = CreateConVar("zdf_raid_extract_time",   "7",     FLAGS_R, "Время удержания зоны эвакуации (сек)", 2, 30),
@@ -15,6 +15,7 @@ E.CV = {
     lootMult       = CreateConVar("zdf_raid_loot_mult",      "1.0",   FLAGS_R, "Множитель количества и редкости лута в вылазках", 0.3, 3.0),
     enemyDensity   = CreateConVar("zdf_raid_enemy_density",  "1.0",   FLAGS_R, "Плотность автоспавна зомби в вылазке (0=только ZNS)", 0, 3.0),
     enemyHP        = CreateConVar("zdf_raid_enemy_hp",       "1.0",   FLAGS_R, "Множитель здоровья зомби в вылазке", 0.5, 4.0),
+    movementSource = CreateConVar("zdf_movement_source",     "gtarkov", FLAGS_R, "Система движения/стамины: gtarkov (родная GTarkov, Tarkov Movement выключен) или sharktonic (Tarkov Movement)"),
     weightSoft     = CreateConVar("zdf_weight_soft",         "25",    FLAGS_R, "Порог лёгкого перегруза (кг)", 10, 120),
     weightMax      = CreateConVar("zdf_weight_max",          "45",    FLAGS_R, "Максимальный переносимый вес (кг)", 20, 200),
     startCash      = CreateConVar("zdf_start_cash",          "8500",  FLAGS_R, "Стартовые деньги $ для нового игрока", 0, 50000),
@@ -103,11 +104,11 @@ function E.IsSafeHub(ply)
 end
 
 function E.GetDeathMode()
-    return math.Clamp(E.CV.deathMode:GetInt(), 0, 2)
+    return 2
 end
 
 function E.GetDeathModeLabel()
-    return E.DEATH_LABELS[E.GetDeathMode()] or E.DEATH_LABELS[2]
+    return E.DEATH_LABELS[2]
 end
 
 function E.IsAdmin(ply)

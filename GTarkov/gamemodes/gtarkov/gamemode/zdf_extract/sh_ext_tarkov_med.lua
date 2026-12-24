@@ -64,15 +64,8 @@ end
 if SERVER then
     local hooksInstalled = false
 
-    -- Единый список ConVar TarkovHealth, которыми может управлять админ из меню gtarkov_set
-    TM.ALLOWED_TH_CVARS = {
-        tarkov_health_real_hp        = true,
-        tarkov_health_bleeding       = true,
-        tarkov_health_fractures      = true,
-        tarkov_health_survival       = true,
-        tarkov_health_fall_damage    = true,
-        tarkov_health_sprint_damage  = true,
-    }
+    -- Правила медицины TarkovHealth зафиксированы для всех игроков (переключение через меню отключено)
+    TM.ALLOWED_TH_CVARS = {}
 
     -- Возвращает текущий множитель переносимого веса от стимуляторов TH (M.U.L.E. +0.50, Obdolbos 2 +0.45, 2A2 +0.15)
     function TM.GetWeightBonus(ply)
@@ -82,12 +75,17 @@ if SERVER then
 
     -- Держим настройки TarkovHealth синхронно с gtarkov:
     -- 1) tarkov_health_armor = 0 (бронеплиты 2–6 кл. полностью контролирует ZDF_Ext_ArmorProtect!)
-    -- 2) пороги перевеса overweight/crit = наши E.CV.weightSoft / E.CV.weightMax
+    -- 2) tarkov_health_sprint_damage = 0 (урон от хождения/бега со сломанными ногами отключён)
+    -- 3) пороги перевеса overweight/crit = наши E.CV.weightSoft / E.CV.weightMax
     function TM.SyncTHConVars()
         if not TM.HasHealth() then return end
         local cvArm = GetConVar("tarkov_health_armor")
         if cvArm and cvArm:GetBool() then
             RunConsoleCommand("tarkov_health_armor", "0")
+        end
+        local cvSprintDmg = GetConVar("tarkov_health_sprint_damage")
+        if cvSprintDmg and cvSprintDmg:GetBool() then
+            RunConsoleCommand("tarkov_health_sprint_damage", "0")
         end
         if E.CV and E.CV.weightSoft and E.CV.weightMax then
             local wantSoft = math.max(5, math.Round(E.CV.weightSoft:GetFloat()))
@@ -246,17 +244,7 @@ if SERVER then
                             if en then prof.hunger = math.Clamp(en, 0, 100) end
                             if hy then prof.water = math.Clamp(hy, 0, 100) end
                         end
-                        -- Предупреждаем игрока, если он бежит на обезболивающем с выбитыми/сломанными ногами (чтобы не умер "внезапно")
-                        local st = ply.TH
-                        if sprintDmgOn and st and st.hp and st.cond and (st.pkEnd or 0) > now and ply:KeyDown(IN_SPEED) and ply:IsOnGround() and ply:GetVelocity():Length2D() > 180 then
-                            local badLeg = (st.hp.lleg or 1) <= 0 or (st.hp.rleg or 1) <= 0
-                                or bit.band(st.cond.lleg or 0, TarkovHealth.C_FRACTURE or 4) ~= 0
-                                or bit.band(st.cond.rleg or 0, TarkovHealth.C_FRACTURE or 4) ~= 0
-                            if badLeg and now >= (ply._zdfLegSprintWarn or 0) then
-                                ply._zdfLegSprintWarn = now + 4.0
-                                if E.Notify then E.Notify(ply, "Бег на выбитых/сломанных ногах добивает вас! Остановитесь или зашейте ноги!", "err") end
-                            end
-                        end
+                        -- Урон от передвижения/бега со сломанными ногами отключён глобально (tarkov_health_sprint_damage = 0).
                     end
                     ply:SetNWFloat("ZDF_Hunger", prof.hunger or 100)
                     ply:SetNWFloat("ZDF_Water", prof.water or 100)

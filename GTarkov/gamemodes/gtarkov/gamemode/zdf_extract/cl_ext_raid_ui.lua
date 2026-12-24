@@ -320,13 +320,10 @@ E.GetMapThumb = getMapThumb
 E.DrawMapThumb = drawMapThumb
 E.GetMapMeta = getMapMeta
 
-local function sendAdmin(cmd, val, nv)
+local function sendAdmin(cmd, val)
     net.Start("ZDF_Ext_AdminCmd")
         net.WriteString(cmd)
         net.WriteString(tostring(val or ""))
-        if cmd == "set_cvar" or cmd == "set_th_cvar" then
-            net.WriteString(tostring(nv or ""))
-        end
     net.SendToServer()
 end
 
@@ -581,8 +578,8 @@ net.Receive("ZDF_Ext_RaidResult", function()
 end)
 
 -- ═══════════════════════════════════════════════════════════════════
--- НАСТРОЙКИ GTARKOV (ВЫЗОВ ТОЛЬКО ЧЕРЕЗ КОНСОЛЬ: gtarkov_set)
--- Выбор карт перенесён в интегрированный экран «В РЕЙД» главного меню.
+-- НАСТРОЙКИ GTARKOV (gtarkov_set) — ТОЛЬКО МЕНЮ/ЗВУК И ПРАВИЛА ХАРДКОРА
+-- Настройка рейда, баланса и бесплатное восстановление HP отключены.
 -- ═══════════════════════════════════════════════════════════════════
 function E.OpenSettingsUI(startTab)
     if IsValid(raidFrame) then
@@ -591,10 +588,8 @@ function E.OpenSettingsUI(startTab)
     end
     playUI("ui_open")
 
-    local lp = LocalPlayer()
-    local isAdm = E.IsAdmin(lp)
-    local fw = math.min(980, ScrW() - 32)
-    local fh = math.min(676, ScrH() - 32)
+    local fw = math.min(920, ScrW() - 32)
+    local fh = math.min(580, ScrH() - 32)
 
     local f = vgui.Create("DFrame")
     raidFrame = f
@@ -627,9 +622,9 @@ function E.OpenSettingsUI(startTab)
 
         surface.SetDrawColor(Color(196, 102, 34))
         surface.DrawRect(14, 13, 3, 32)
-        draw.SimpleText("GTARKOV // НАСТРОЙКИ", "ZDF_Ext_Title", 26, 22, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText("КОНСОЛЬ: gtarkov_set  •  " .. (isAdm and "АДМИНИСТРАТОР (ПОЛНЫЙ ДОСТУП)" or "ТОЛЬКО ПРОСМОТР + ЛИЧНЫЙ ЗВУК/МЕНЮ"),
-            "ZDF_Ext_Tiny", 26, 41, isAdm and C.green or C.amber, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("GTARKOV // МЕНЮ И ПРАВИЛА", "ZDF_Ext_Title", 26, 22, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("КОНСОЛЬ: gtarkov_set  •  ЛИЧНЫЕ НАСТРОЙКИ ЗВУКА И МЕНЮ  •  ПРАВИЛА ХАРДКОРА ЗАФИКСИРОВАНЫ",
+            "ZDF_Ext_Tiny", 26, 41, C.amber, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 
     -- Закрыть ✕
@@ -644,40 +639,36 @@ function E.OpenSettingsUI(startTab)
     end
     btnClose.DoClick = function() f:Close() end
 
-    -- Контейнеры 3 вкладок
     local contentY, contentH = 104, fh - 116
     local contentW = fw - 28
+    local aW = contentW - 14
+
     local function mkPage()
         local p = vgui.Create("DScrollPanel", f)
         p:SetPos(14, contentY); p:SetSize(contentW, contentH)
         styleScroll(p)
         local c = vgui.Create("DPanel", p)
-        c:SetSize(contentW - 14, 480)
+        c:SetSize(aW, 440)
         c.Paint = function() end
         return p, c
     end
-    local pRaid, cRaid = mkPage()
-    local pMenu, cMenu = mkPage()
-    local pMed,  cMed  = mkPage()
+    local pMenu,  cMenu  = mkPage()
+    local pRules, cRules = mkPage()
 
     local tabBtns = {}
-    local activePage = "raid"
     local function setPage(id)
-        activePage = id
-        pRaid:SetVisible(id == "raid")
         pMenu:SetVisible(id == "menu")
-        pMed:SetVisible(id == "med")
+        pRules:SetVisible(id == "rules")
         for _, tb in ipairs(tabBtns) do
             tb._active = (tb._id == id)
         end
     end
 
     local tabDefs = {
-        { id = "raid", lbl = "РЕЙД И БАЛАНС" },
-        { id = "menu", lbl = "МЕНЮ И ЗВУК" },
-        { id = "med",  lbl = "МЕДИЦИНА" },
+        { id = "menu",  lbl = "МЕНЮ И ЗВУК" },
+        { id = "rules", lbl = "ПРАВИЛА ХАРДКОРА" },
     }
-    local tabW = 196
+    local tabW = 220
     for i, td in ipairs(tabDefs) do
         local b = vgui.Create("DButton", f)
         b:SetPos(14 + (i - 1) * (tabW + 6), 66)
@@ -712,216 +703,13 @@ function E.OpenSettingsUI(startTab)
             surface.SetDrawColor(C.line)
             surface.DrawOutlinedRect(0, 0, pw, ph, 1)
             drawBrackets(0, 0, pw, ph, 8, col or C.gold)
-            draw.SimpleText(title, "ZDF_Ext_Small", 14, 18, col or C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(title, "ZDF_Ext_Small", 14, 17, col or C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
         return p
     end
 
     -- ───────────────────────────────────────────────────────────
-    -- ВКЛАДКА 1: РЕЙД И БАЛАНС
-    -- ───────────────────────────────────────────────────────────
-    local aW = contentW - 14
-    local halfW = math.floor((aW - 12) * 0.5)
-
-    -- Явное предупреждение о настройке режима под себя
-    local tipBox = vgui.Create("DPanel", cRaid)
-    tipBox:SetPos(0, 0); tipBox:SetSize(aW, 40)
-    tipBox.Paint = function(_, pw, ph)
-        surface.SetDrawColor(196, 102, 34, 48)
-        surface.DrawRect(0, 0, pw, ph)
-        surface.SetDrawColor(196, 102, 34, 220)
-        surface.DrawRect(0, 0, 3, ph)
-        surface.DrawOutlinedRect(0, 0, pw, ph, 1)
-        draw.SimpleText("ВАЖНО: настройте режим под себя перед рейдом! Все изменения применяются мгновенно и сохраняются автоматически.",
-            "ZDF_Ext_Small", 14, ph * 0.5, Color(248, 214, 174), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    end
-
-    local leftBox = sectionBox(cRaid, 0, 48, halfW, 386, "РЕЖИМ ПОТЕРЬ И ПРАВИЛА", C.gold)
-    local dmModes = {
-        { id = 0, name = "БЕЗ ПОТЕРЬ",  desc = "Весь лут сохраняется",       col = C.green },
-        { id = 1, name = "МЯГКИЙ",      desc = "Теряется только рюкзак",     col = C.amber },
-        { id = 2, name = "ХАРДКОР EFT", desc = "Всё из рейда, схрон цел",    col = C.red   },
-    }
-    local dmCardW = math.floor((halfW - 28 - 12) / 3)
-    for i, dm in ipairs(dmModes) do
-        local b = vgui.Create("DButton", leftBox)
-        b:SetPos(14 + (i - 1) * (dmCardW + 6), 34)
-        b:SetSize(dmCardW, 56)
-        b:SetText("")
-        b:SetEnabled(isAdm)
-        b.Paint = function(s, w, h)
-            local act = (E.GetDeathMode() == dm.id)
-            local hov = s:IsHovered() and isAdm
-            surface.SetDrawColor(act and Color(dm.col.r * 0.22, dm.col.g * 0.22, dm.col.b * 0.22, 245) or (hov and C.cardHov or C.card))
-            surface.DrawRect(0, 0, w, h)
-            surface.SetDrawColor(act and dm.col or (hov and C.gold or C.line))
-            surface.DrawOutlinedRect(0, 0, w, h, act and 2 or 1)
-            if act then drawBrackets(0, 0, w, h, 7, dm.col) end
-            draw.SimpleText(dm.id .. " • " .. dm.name, "ZDF_Ext_Tiny", w * 0.5, 18, act and dm.col or C.pale, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            draw.SimpleText(fitText(dm.desc, "ZDF_Ext_Tiny", w - 10), "ZDF_Ext_Tiny", w * 0.5, 38, act and C.pale or C.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        end
-        b.DoClick = function()
-            if not isAdm then return end
-            playUI("ui_click")
-            sendAdmin("set_cvar", "deathMode", dm.id)
-        end
-    end
-
-    local toggles = {
-        { lbl = "Сохранять деньги при смерти (в хардкоре)", key = "keepMoney"     },
-        { lbl = "Сбрасывать лут-сумку на месте смерти",     key = "dropOnDeath"   },
-        { lbl = "Автоматические точки эвакуации",           key = "autoExtracts"  },
-        { lbl = "Автовозврат в бункер после эвакуации",     key = "autoReturn"    },
-        { lbl = "Бессмертие и отдых на карте-бункере",      key = "sandboxBunker" },
-        { lbl = "Расход еды и воды во время вылазки",       key = "hungerEnabled" },
-    }
-    for i, tg in ipairs(toggles) do
-        local row = vgui.Create("DButton", leftBox)
-        row:SetPos(14, 102 + (i - 1) * 44)
-        row:SetSize(halfW - 28, 38)
-        row:SetText("")
-        row:SetEnabled(isAdm)
-        row.Paint = function(s, w, h)
-            local on = E.CV[tg.key]:GetBool()
-            local hov = s:IsHovered() and isAdm
-            surface.SetDrawColor(hov and C.cardHov or C.card)
-            surface.DrawRect(0, 0, w, h)
-            surface.SetDrawColor(on and Color(180, 154, 100, 190) or C.line)
-            surface.DrawOutlinedRect(0, 0, w, h, 1)
-            draw.SimpleText(fitText(tg.lbl, "ZDF_Ext_Small", w - 68), "ZDF_Ext_Small", 12, h * 0.5, isAdm and (on and C.pale or C.muted) or C.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            local sw, sh = 40, 20
-            local sx, sy = w - sw - 10, (h - sh) * 0.5
-            surface.SetDrawColor(on and C.goldDk or Color(24, 26, 22))
-            surface.DrawRect(sx, sy, sw, sh)
-            surface.SetDrawColor(on and C.gold or C.line)
-            surface.DrawOutlinedRect(sx, sy, sw, sh, 1)
-            local kx = on and (sx + sw - 17) or (sx + 3)
-            surface.SetDrawColor(on and C.goldHi or C.muted)
-            surface.DrawRect(kx, sy + 3, 14, 14)
-        end
-        row.DoClick = function()
-            if not isAdm then return end
-            playUI("ui_click")
-            sendAdmin("set_cvar", tg.key, E.CV[tg.key]:GetBool() and "0" or "1")
-        end
-    end
-
-    local rBoxW = aW - halfW - 12
-    local rightBox = sectionBox(cRaid, halfW + 12, 48, rBoxW, 386, "ТАЙМЕР, ЛУТ, ЗОМБИ И ВЕС", C.amber)
-    local sliders = {
-        { lbl = "Таймер вылазки (0 = ∞)",   key = "raidTimer",    mn = 0,   mx = 2400, dec = 0, unit = " с" },
-        { lbl = "Время эвакуации",          key = "extractTime",  mn = 2,   mx = 20,   dec = 0, unit = " с" },
-        { lbl = "Множитель лута",           key = "lootMult",     mn = 0.3, mx = 3.0,  dec = 1, unit = "×"  },
-        { lbl = "Плотность зомби (0=ZNS)",  key = "enemyDensity", mn = 0,   mx = 3.0,  dec = 1, unit = "×"  },
-        { lbl = "Множитель HP зомби",       key = "enemyHP",      mn = 0.5, mx = 4.0,  dec = 1, unit = "×"  },
-        { lbl = "Порог перегруза",          key = "weightSoft",   mn = 10,  mx = 80,   dec = 0, unit = " кг" },
-        { lbl = "Максимальный вес",         key = "weightMax",    mn = 20,  mx = 120,  dec = 0, unit = " кг" },
-    }
-    for i, sl in ipairs(sliders) do
-        local row = vgui.Create("DPanel", rightBox)
-        row:SetPos(14, 34 + (i - 1) * 48)
-        row:SetSize(rBoxW - 28, 42)
-        row._val = E.CV[sl.key]:GetFloat()
-        row._drag = false
-        local trackX, trackY, trackW, trackH = 10, 28, rBoxW - 48, 6
-        row.Paint = function(s, w, h)
-            surface.SetDrawColor(C.card)
-            surface.DrawRect(0, 0, w, h)
-            surface.SetDrawColor(C.line)
-            surface.DrawOutlinedRect(0, 0, w, h, 1)
-            local frac = math.Clamp((s._val - sl.mn) / (sl.mx - sl.mn), 0, 1)
-            local vTxt = (sl.dec > 0 and string.format("%." .. sl.dec .. "f", s._val) or tostring(math.Round(s._val))) .. sl.unit
-            draw.SimpleText(sl.lbl, "ZDF_Ext_Small", 10, 12, isAdm and C.pale or C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            draw.SimpleText(vTxt, "ZDF_Ext_Small", w - 10, 12, isAdm and C.goldHi or C.muted, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
-            surface.SetDrawColor(Color(12, 14, 12))
-            surface.DrawRect(trackX, trackY, trackW, trackH)
-            surface.SetDrawColor(isAdm and C.gold or C.dim)
-            surface.DrawRect(trackX, trackY, math.max(4, math.floor(trackW * frac)), trackH)
-            local kx = trackX + math.floor(trackW * frac)
-            surface.SetDrawColor(isAdm and (s._drag and color_white or C.goldHi) or C.dim)
-            surface.DrawRect(kx - 4, trackY - 3, 8, 12)
-        end
-        local function updateFromCursor(s, forceSend)
-            if not isAdm then return end
-            local cx = s:CursorPos()
-            local frac = math.Clamp((cx - trackX) / trackW, 0, 1)
-            local raw = sl.mn + (sl.mx - sl.mn) * frac
-            local nv = sl.dec > 0 and math.Round(raw, sl.dec) or math.Round(raw)
-            if nv ~= s._val or forceSend then
-                s._val = nv
-                local now = RealTime()
-                if forceSend or (now - (s._lastSend or 0)) >= 0.05 then
-                    s._lastSend = now
-                    sendAdmin("set_cvar", sl.key, nv)
-                end
-            end
-        end
-        row.OnMousePressed = function(s, mc)
-            if mc == MOUSE_LEFT and isAdm then
-                s._drag = true
-                s:MouseCapture(true)
-                updateFromCursor(s, true)
-            end
-        end
-        row.OnCursorMoved = function(s)
-            if s._drag then updateFromCursor(s, false) end
-        end
-        row.OnMouseReleased = function(s)
-            if s._drag then
-                s._drag = false
-                s:MouseCapture(false)
-                updateFromCursor(s, true)
-            end
-        end
-        row.Think = function(s)
-            if not s._drag and (RealTime() - (s._lastSend or 0)) > 0.15 then
-                s._val = E.CV[sl.key]:GetFloat()
-            end
-        end
-    end
-
-    local mapBox = sectionBox(cRaid, 0, 446, aW, 182, "КАРТА-БУНКЕР, ТОЧКИ И ВАЙП", C.blue)
-    local bInputWrap = vgui.Create("DPanel", mapBox)
-    bInputWrap:SetPos(14, 36); bInputWrap:SetSize(aW - 220, 32)
-    bInputWrap.Paint = function(_, w, h)
-        surface.SetDrawColor(C.input)
-        surface.DrawRect(0, 0, w, h)
-        surface.SetDrawColor(C.line)
-        surface.DrawOutlinedRect(0, 0, w, h, 1)
-    end
-    local bEntry = vgui.Create("DTextEntry", bInputWrap)
-    bEntry:SetPos(10, 4); bEntry:SetSize(aW - 240, 24)
-    bEntry:SetFont("ZDF_Ext_Text"); bEntry:SetTextColor(C.pale); bEntry:SetCursorColor(C.gold)
-    bEntry:SetDrawBackground(false); bEntry:SetText(E.GetBunkerMap()); bEntry:SetEnabled(isAdm)
-
-    local bSave = makeBtn(mapBox, "СОХРАНИТЬ БУНКЕР", "gold", function()
-        sendAdmin("set_cvar", "bunkerMap", bEntry:GetValue())
-    end)
-    bSave:SetPos(aW - 196, 36); bSave:SetSize(182, 32); bSave:SetEnabled(isAdm)
-
-    local acts = {
-        { txt = "Текущую → Бункер",   st = "amber", fn = function() sendAdmin("set_bunker_here", "") end },
-        { txt = "+ Точка эвакуации",  st = "green", fn = function() sendAdmin("add_extract", "") end },
-        { txt = "Очистить выходы",    st = "dark",  fn = function() sendAdmin("clear_extracts") end },
-        { txt = "+ Терминал бункера", st = "dark",  fn = function() sendAdmin("add_bunker") end },
-        { txt = "+ Торговец",         st = "dark",  fn = function() sendAdmin("add_trader") end },
-    }
-    local aw = math.floor((aW - 28 - 8 * 4) / 5)
-    for i, a in ipairs(acts) do
-        local ab = makeBtn(mapBox, a.txt, a.st, a.fn)
-        ab:SetPos(14 + (i - 1) * (aw + 8), 80); ab:SetSize(aw, 36); ab:SetEnabled(isAdm)
-    end
-
-    local wipeBtn = makeBtn(mapBox, "СБРОСИТЬ ВСЕ СХРОНЫ И ПРОФИЛИ (ВАЙП)", "red", function()
-        openConfirmModal(f, "ПОДТВЕРЖДЕНИЕ ВАЙПА", "Полностью сбросить схроны, экипировку и деньги всех игроков? Это действие нельзя отменить.", "ВАЙПНУТЬ", function()
-            sendAdmin("wipe_all")
-        end)
-    end)
-    wipeBtn:SetPos(14, 128); wipeBtn:SetSize(aW - 28, 36); wipeBtn:SetEnabled(isAdm)
-    cRaid:SetTall(640)
-
-    -- ───────────────────────────────────────────────────────────
-    -- ВКЛАДКА 2: МЕНЮ И ЗВУК (ЛИЧНЫЕ НАСТРОЙКИ КЛИЕНТА)
+    -- ВКЛАДКА 1: МЕНЮ И ЗВУК (ЛИЧНЫЕ НАСТРОЙКИ КЛИЕНТА)
     -- ───────────────────────────────────────────────────────────
     local fxBox = sectionBox(cMenu, 0, 0, aW, 132, "ВИЗУАЛ ГЛАВНОГО МЕНЮ (ЛОКАЛЬНО)", C.blue)
     local fxDefs = {
@@ -1035,98 +823,69 @@ function E.OpenSettingsUI(startTab)
     local cmdInfo = vgui.Create("DPanel", cmdBox)
     cmdInfo:SetPos(14, 32); cmdInfo:SetSize(aW - 28, 52)
     cmdInfo.Paint = function(_, w, h)
-        draw.SimpleText("gtarkov_set — открыть это окно настроек (клавиша F4 отключена)", "ZDF_Ext_Small", 4, 12, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText("zdf_hub_status — состояние меню и OST   •   zdf_music_rescan — обновить плейлист   •   zdf_menu_hub 0/1 — вкл/выкл стартовое меню", "ZDF_Ext_Tiny", 4, 34, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("gtarkov_set — открыть это окно (личные настройки меню и звука)", "ZDF_Ext_Small", 4, 12, C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("zdf_hub_status — состояние меню и OST   •   zdf_music_rescan — обновить плейлист   •   zdf_inventory — инвентарь", "ZDF_Ext_Tiny", 4, 34, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
     cMenu:SetTall(408)
 
     -- ───────────────────────────────────────────────────────────
-    -- ВКЛАДКА 3: МЕДИЦИНА (TARKOV HEALTH)
+    -- ВКЛАДКА 2: ПРАВИЛА ХАРДКОРА (ТОЛЬКО ЧТЕНИЕ)
     -- ───────────────────────────────────────────────────────────
-    if E.TM and E.TM.HasHealth and E.TM.HasHealth() then
-        local thBox = sectionBox(cMed, 0, 0, aW, 184, "СИСТЕМА ЗДОРОВЬЯ TARKOV HEALTH", Color(204, 96, 86))
-        local thToggles = {
-            { lbl = "Реальные 440 HP",        cv = "tarkov_health_real_hp"       },
-            { lbl = "Кровотечения",           cv = "tarkov_health_bleeding"      },
-            { lbl = "Переломы",               cv = "tarkov_health_fractures"     },
-            { lbl = "Голод и жажда (TH)",     cv = "tarkov_health_survival"      },
-            { lbl = "Урон от падения",        cv = "tarkov_health_fall_damage"   },
-            { lbl = "Урон от бега на ногах",  cv = "tarkov_health_sprint_damage" },
-        }
-        local colsT = 3
-        local tw = math.floor((aW - 28 - 8 * (colsT - 1)) / colsT)
-        for i, tg in ipairs(thToggles) do
-            local colT = (i - 1) % colsT
-            local rowT = math.floor((i - 1) / colsT)
-            local b = vgui.Create("DButton", thBox)
-            b:SetPos(14 + colT * (tw + 8), 36 + rowT * 46); b:SetSize(tw, 38); b:SetText("")
-            b:SetEnabled(isAdm)
-            b.Paint = function(s, w, h)
-                local cv = GetConVar(tg.cv)
-                local on = cv and cv:GetBool() or false
-                surface.SetDrawColor(s:IsHovered() and isAdm and C.cardHov or C.card)
-                surface.DrawRect(0, 0, w, h)
-                surface.SetDrawColor(on and Color(204, 96, 86, 220) or C.line)
-                surface.DrawOutlinedRect(0, 0, w, h, 1)
-                draw.SimpleText(fitText(tg.lbl .. ": " .. (on and "ВКЛ" or "ВЫКЛ"), "ZDF_Ext_Small", w - 14), "ZDF_Ext_Small", w * 0.5, h * 0.5, on and Color(252, 220, 214) or C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            end
-            b.DoClick = function()
-                if not isAdm then return end
-                local cv = GetConVar(tg.cv)
-                playUI("ui_click")
-                sendAdmin("set_th_cvar", tg.cv, (cv and cv:GetBool()) and "0" or "1")
-            end
+    local rulesBox = sectionBox(cRules, 0, 0, aW, 316, "ЗАФИКСИРОВАННЫЕ ПРАВИЛА РЕЖИМА GTARKOV", C.red)
+    local rules = {
+        { tag = "СМЕРТЬ В РЕЙДЕ",   col = C.red,   txt = "НАВСЕГДА теряется вся экипировка (оружие, броня, шлем, ПНВ, разгрузка, рюкзак), карманы и патроны." },
+        { tag = "ПОДСУМОК И СХРОН", col = C.green, txt = "Защищённый подсумок, его содержимое и схрон в бункере НИКОГДА не теряются при гибели." },
+        { tag = "НАСТРОЙКИ РЕЙДА",  col = C.amber, txt = "Изменение сложности, режима потерь, таймера, лута и врагов полностью отключено — единые правила." },
+        { tag = "ВОСПОЛНЕНИЕ HP",   col = C.amber, txt = "Бесплатное восстановление HP отключено. Лечение доступно только штатными медикаментами в игре." },
+        { tag = "СЛОМАННЫЕ НОГИ",   col = C.blue,  txt = "Урон от хождения и бега со сломанными или выбитыми ногами отключён (tarkov_health_sprint_damage = 0)." },
+    }
+    for i, r in ipairs(rules) do
+        local row = vgui.Create("DPanel", rulesBox)
+        row:SetPos(14, 36 + (i - 1) * 54)
+        row:SetSize(aW - 28, 46)
+        row.Paint = function(_, w, h)
+            surface.SetDrawColor(C.card)
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(r.col)
+            surface.DrawRect(0, 0, 3, h)
+            surface.SetDrawColor(C.line)
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            draw.SimpleText(r.tag, "ZDF_Ext_Tiny", 14, 14, r.col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(fitText(r.txt, "ZDF_Ext_Small", w - 28), "ZDF_Ext_Small", 14, 32, C.pale, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
-        local healBtn = makeBtn(thBox, "ВЫЛЕЧИТЬ ВСЕХ ИГРОКОВ (440 HP, ЕДА/ВОДА 100%)", "green", function()
-            sendAdmin("th_heal_all", "")
-        end)
-        healBtn:SetPos(14, 134); healBtn:SetSize(aW - 28, 36); healBtn:SetEnabled(isAdm)
-        cMed:SetTall(200)
-    else
-        local infoBox = sectionBox(cMed, 0, 0, aW, 110, "TARKOV HEALTH SYSTEM НЕ ОБНАРУЖЕН", C.muted)
-        local lbl = vgui.Create("DPanel", infoBox)
-        lbl:SetPos(14, 34); lbl:SetSize(aW - 28, 62)
-        lbl.Paint = function(_, w, h)
-            draw.SimpleText("Аддон Tarkov Health System (3821461534) не установлен.", "ZDF_Ext_Text", 4, 16, C.pale, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            draw.SimpleText("Работает встроенный фолбэк здоровья GTarkov (вкладка «ЗДОРОВЬЕ» в инвентаре).", "ZDF_Ext_Small", 4, 42, C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        end
-        cMed:SetTall(124)
     end
+    cRules:SetTall(332)
 
-    if startTab == "menu" then setPage("menu")
-    elseif startTab == "med" then setPage("med")
-    else setPage("raid") end
+    if startTab == "rules" or startTab == "med" then
+        setPage("rules")
+    else
+        setPage("menu")
+    end
 end
 
--- Алиас совместимости (открывает настройки без F4)
 function E.OpenRaidUI(startTab)
-    E.OpenSettingsUI(startTab == "admin" and "raid" or startTab)
+    E.OpenSettingsUI(startTab == "rules" and "rules" or "menu")
 end
 
 concommand.Add("gtarkov_set", function(_, _, args)
-    E.OpenSettingsUI(args and args[1] or "raid")
+    E.OpenSettingsUI(args and args[1] or "menu")
 end)
 
 hook.Add("PopulateToolMenu", "ZDF_Ext_ToolMenu", function()
-    spawnmenu.AddToolMenuOption("Utilities", "GTarkov", "ZDF_Ext_Settings", "Настройки GTarkov", "", "", function(panel)
-        panel:Help("Консольная команда открытия полного окна настроек: gtarkov_set (F4 отключён).")
-        panel:Button("Открыть настройки (gtarkov_set)", "gtarkov_set")
+    spawnmenu.AddToolMenuOption("Utilities", "GTarkov", "ZDF_Ext_Settings", "Меню и звук GTarkov", "", "", function(panel)
+        panel:Help("Правила хардкора зафиксированы. Команда личных настроек: gtarkov_set.")
+        panel:Button("Открыть меню и правила (gtarkov_set)", "gtarkov_set")
         panel:Button("Открыть инвентарь / схрон", "zdf_inventory")
         panel:CheckBox("DOF-размытие живой карты в меню", "zdf_menu_blur")
         panel:CheckBox("Дым и летающая пыль в меню", "zdf_menu_fx")
         panel:CheckBox("Музыка главного меню (Geneburn OST)", "zdf_menu_music")
         panel:NumSlider("Громкость музыки меню", "zdf_menu_music_vol", 0, 1, 2)
-        panel:Button("Поставить точку эвакуации здесь", "zdf_extract_place")
-        panel:Button("Поставить терминал бункера здесь", "zdf_bunker_terminal_place")
-        panel:Button("Тест экрана: Выжил", "zdf_test_raid_end survived")
-        panel:Button("Тест экрана: K.I.A.", "zdf_test_raid_end kia")
     end)
 end)
 
 net.Receive("ZDF_Ext_OpenRaidUI", function()
-    E.OpenSettingsUI("raid")
+    E.OpenSettingsUI("menu")
 end)
 
--- Убрали клавишу M и F4 — настройки теперь вызываются исключительно через gtarkov_set
 hook.Remove("PlayerButtonDown", "ZDF_Ext_RaidKey")
 hook.Remove("Think", "ZDF_Ext_RaidKeyThink")

@@ -47,6 +47,7 @@ loadServer("zdf_extract/sv_ext_mags.lua")
 loadServer("zdf_extract/sv_ext_trader.lua")
 loadServer("zdf_extract/sv_ext_raid.lua")
 loadServer("zdf_extract/sv_ext_quests.lua")
+loadServer("zdf_extract/sv_ext_sharktonic.lua")
 
 loadClient("zdf_extract/cl_ext_custom_meshes.lua")
 loadClient("zdf_extract/cl_ext_custom_meshes_ammo2.lua")
@@ -63,9 +64,10 @@ loadClient("zdf_extract/cl_ext_quests.lua")
 loadClient("zdf_extract/cl_ext_eft_screen.lua")
 loadClient("zdf_extract/cl_ext_raid_ui.lua")
 loadClient("zdf_extract/cl_ext_menu_hub.lua")
+loadClient("zdf_extract/cl_ext_sharktonic.lua")
 
 function GM:IsBunker()
     return ZDF and ZDF.Extract and ZDF.Extract.IsBunkerMap and ZDF.Extract.IsBunkerMap() or false
 end
 
-print("[GTarkov] BUILD 2026-12-24-GTARKOV-HUB-V5.2.2 загружен (zdf_menu_hub=" .. tostring(ZDF.Extract.CV and ZDF.Extract.CV.menuHub and ZDF.Extract.CV.menuHub:GetString() or "?") .. ").")
+print("[GTarkov] BUILD 2026-12-24-GTARKOV-HUB-V5.6.4 загружен (zdf_menu_hub=" .. tostring(ZDF.Extract.CV and ZDF.Extract.CV.menuHub and ZDF.Extract.CV.menuHub:GetString() or "?") .. ").")

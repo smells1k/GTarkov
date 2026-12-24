@@ -2202,9 +2202,9 @@ local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
             FastText("MOD×" .. mc, "ZDFTI.Item", ix + S(4), iy + bh - S(3), COL.gold, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
         end
     elseif d.cat == "case" and it.inner then
-        local ic = it.inner.items and #it.inner.items or 0
+        local used = G.CountUsedCells and G.CountUsedCells(it.inner) or (it.inner.items and #it.inner.items or 0)
         local cap = (it.inner.w or 3) * (it.inner.h or 3)
-        FastText(ic .. "/" .. cap, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), IC.caseCnt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
+        FastText(used .. "/" .. cap, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), (used >= cap) and Color(240, 178, 96) or IC.caseCnt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
     elseif (d.cat == "backpack" or d.cat == "rig" or d.cat == "pouch") and it.inner and istable(it.inner.items) and #it.inner.items > 0 then
         FastText(#it.inner.items .. " шт.", "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), IC.caseCnt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
     elseif d.medMax and d.medMax > 1 then
@@ -3023,7 +3023,7 @@ function E._CanQuickInsertContainer(targetItem, srcItem)
     if not sp then return false end
     if sp.caseId and E.IsCaseItem and E.IsCaseItem(srcItem.id) then return false end
     if G.GridAllowsItem then
-        local pseudo = { caseId = sp.caseId, isPouch = sp.isPouch, kind = sp.kind }
+        local pseudo = { caseId = sp.caseId, isPouch = sp.isPouch, allowAll = sp.allowAll, kind = sp.kind }
         if not G.GridAllowsItem(pseudo, srcItem.id) then return false end
     end
     return true
@@ -3135,9 +3135,16 @@ local function DrawCaseWindows(prof, mx, my)
         w.y = math.Clamp(w.y or (ScrH() - H) / 2, 4, ScrH() - H - 4)
         local wx, wy = math.Round(w.x), math.Round(w.y)
 
-        Box(wx, wy, W, H, Color(12, 14, 15, 248), Color(96, 102, 102))
-        Box(wx + 1, wy + 1, W - 2, titleH, Color(33, 36, 36, 255))
-        draw.SimpleText(FitText(title, "ZDFTI.Head", W - S(62)), "ZDFTI.Head", wx + S(8), wy + 1 + titleH / 2, COL.headText, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        local isTopWin = (idx == #caseWins)
+        local usedCells = G.CountUsedCells and G.CountUsedCells(g) or (g.items and #g.items or 0)
+        local capCells = (g.w or 0) * (g.h or 0)
+        local hdrTitle = string.format("%s  [%d/%d]", title, usedCells, capCells)
+        Box(wx, wy, W, H, Color(12, 14, 15, 248), isTopWin and Color(196, 162, 92) or Color(96, 102, 102))
+        Box(wx + 1, wy + 1, W - 2, titleH, isTopWin and Color(42, 42, 34, 255) or Color(33, 36, 36, 255))
+        if isTopWin then
+            Box(wx + 1, wy + 1, W - 2, 2, COL.gold)
+        end
+        draw.SimpleText(FitText(hdrTitle, "ZDFTI.Head", W - S(62)), "ZDFTI.Head", wx + S(8), wy + 1 + titleH / 2, isTopWin and Color(246, 232, 192) or COL.headText, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
         local sortR = { x = wx + W - S(52), y = wy + S(3), w = S(22), h = titleH - S(5) }
         local overS = InRect(sortR, mx, my)
@@ -3154,6 +3161,7 @@ local function DrawCaseWindows(prof, mx, my)
 
         hitCaseRects[#hitCaseRects + 1] = {
             idx = idx, win = w, x = wx, y = wy, w = W, h = H,
+            bodyRect = { x = wx, y = wy, w = W, h = H },
             titleRect = { x = wx, y = wy, w = W - S(56), h = titleH },
             sortRect = sortR, closeRect = closeR,
         }
@@ -3294,7 +3302,9 @@ local function DrawTooltip(hit, mx, my)
         local inner = it.inner
         if inner then
             local ic = inner.items and #inner.items or 0
-            addRow(string.format("Вместимость: %d×%d  •  Внутри: %d предм.", inner.w or 0, inner.h or 0, ic), Color(152, 214, 248))
+            local used = G.CountUsedCells and G.CountUsedCells(inner) or ic
+            local cap = (inner.w or 0) * (inner.h or 0)
+            addRow(string.format("Вместимость: %d×%d  •  Занято: %d/%d кл. (%d предм.)", inner.w or 0, inner.h or 0, used, cap, ic), Color(152, 214, 248))
         end
         if not hit.isSlot and hit.from ~= "container" then
             addRow("2×ЛКМ или ПКМ — открыть отдельное окно", Color(152, 206, 232), "ZDFTI.Item")
@@ -3415,7 +3425,8 @@ function PANEL:Init()
     self:SetPos(0, 0)
     self:SetZPos(0)
     self:MakePopup()
-    self:SetKeyboardInputEnabled(true)
+    if self.SetPopupStayAtBack then self:SetPopupStayAtBack(true) end
+    self:SetKeyboardInputEnabled(not E._ChatIsOpen)
     self:SetMouseInputEnabled(true)
     self.openT = SysTime()
     blurDirty = true
@@ -4804,6 +4815,12 @@ function PANEL:OnMousePressed(mc)
             cr.win.dragOff = { mx - cr.x, my - cr.y }
             table.insert(caseWins, table.remove(caseWins, cr.idx))
             return
+        elseif cr.bodyRect and InRect(cr.bodyRect, mx, my) and mc == MOUSE_LEFT then
+            -- Любой клик внутри открытого окна делает его активным для Shift+ЛКМ (не блокируя сам клик по предмету)
+            if cr.idx ~= #caseWins then
+                table.insert(caseWins, table.remove(caseWins, cr.idx))
+            end
+            break
         end
     end
 
@@ -4849,9 +4866,19 @@ function PANEL:OnMousePressed(mc)
                     sellClickCand = nil
                     return
                 end
+                local targetHint = ""
+                if #caseWins > 0 then
+                    local topWin = caseWins[#caseWins]
+                    local srcName = hit.isSlot and "equip" or hit.from
+                    local topGridName = "case:" .. tostring(topWin.uid)
+                    if srcName ~= topGridName and hit.item.uid ~= topWin.uid then
+                        targetHint = topGridName
+                    end
+                end
                 SendAct("quickmove", function()
                     net.WriteString(hit.isSlot and "equip" or hit.from)
                     net.WriteString(hit.isSlot and hit.slotId or hit.item.uid)
+                    net.WriteString(targetHint)
                 end)
                 return
             end
@@ -5107,8 +5134,13 @@ function PANEL:OnMouseReleased(mc)
 end
 
 function PANEL:OnKeyCodePressed(key)
+    if E._ChatIsOpen then return end
     if IsValid(traderSearchEntry) and traderSearchEntry:HasFocus() then
         if key == KEY_ESCAPE then traderSearchEntry:KillFocus() end
+        return
+    end
+    if key == KEY_Y or key == KEY_U then
+        if chat and chat.Open then chat.Open(key == KEY_U and 2 or 1) end
         return
     end
     if key == KEY_R and drag and not drag.isSlot then

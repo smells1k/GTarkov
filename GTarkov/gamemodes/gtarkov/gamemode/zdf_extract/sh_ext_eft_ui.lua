@@ -266,7 +266,7 @@ function E.GetContainerSpec(id)
     local d = E.GetDef and E.GetDef(id) or nil
     if not d or not d.gridW or not d.gridH then return nil end
     if d.cat == "pouch" or d.slot == "pouch" then
-        return { kind = "pouch", name = d.name, gridW = d.gridW, gridH = d.gridH, caseId = nil, isPouch = true, layoutId = nil }
+        return { kind = "pouch", name = d.name, gridW = d.gridW, gridH = d.gridH, caseId = nil, isPouch = true, allowAll = d.allowAll and true or nil, layoutId = nil }
     elseif d.cat == "rig" or d.slot == "rig" then
         local lay = (E.POCKET_LAYOUTS and E.POCKET_LAYOUTS[id]) and id or nil
         return { kind = "rig", name = d.name, gridW = d.gridW, gridH = d.gridH, caseId = nil, isPouch = false, layoutId = lay }

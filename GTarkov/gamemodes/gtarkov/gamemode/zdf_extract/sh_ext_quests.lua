@@ -560,6 +560,7 @@ function Q.GetStatus(prof, qdef)
             if Q.IsAllObjsDone(prof, qdef) then return "ready" end
             return "active"
         end
+        -- Если квест был провален — при выполненных требованиях его можно взять заново
     end
     if Q.IsUnlocked(prof, qdef) then return "available" end
     return "locked"

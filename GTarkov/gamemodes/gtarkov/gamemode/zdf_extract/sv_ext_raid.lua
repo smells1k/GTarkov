@@ -14,7 +14,87 @@ util.AddNetworkString("ZDF_Ext_HubReturn")
 local raidEndAt = 0
 local raidWarned = {}
 local raidReturning = false
+local raidNeedsRespawn = false
 local playerExtract = {} -- [ply] = { start = t, ent = ent }
+
+-- Очистка старых ящиков, наземного лута, сумок и точек эвакуации перед свежим рейдом на той же карте
+local function cleanupRaidLoot(removeExtracts)
+    local classes = { "ent_zd_loot_chest", "ent_zdf_world_item", "ent_zdf_loot_bag" }
+    if removeExtracts then classes[#classes + 1] = "ent_zdf_extract" end
+    local removed = 0
+    for _, cls in ipairs(classes) do
+        for _, ent in ipairs(ents.FindByClass(cls)) do
+            if IsValid(ent) then
+                ent:Remove()
+                removed = removed + 1
+            end
+        end
+    end
+    if removed > 0 then
+        print(string.format("[GTarkov] Очищено объектов прошлого рейда (ящики/лут/сумки): %d", removed))
+    end
+    return removed
+end
+
+-- Возвращает список НЕзакрытых квестовых предметов (turn_in), которых ещё не хватает игроку(ам)
+local function getActiveQuestNeededItems(ply, modeFilter)
+    local Q = E.Quests
+    if not Q or not Q.LIST or not Q.GetStatus then return {} end
+    local plys = IsValid(ply) and { ply } or player.GetHumans()
+    local seen, out = {}, {}
+    for _, p in ipairs(plys) do
+        if IsValid(p) then
+            local prof = E.GetProfile and E.GetProfile(p) or nil
+            if prof and prof.quests then
+                for _, qdef in ipairs(Q.LIST) do
+                    if Q.GetStatus(prof, qdef) == "active" and istable(qdef.objs) then
+                        for i, obj in ipairs(qdef.objs) do
+                            if obj.type == "turn_in" and obj.itemId and not seen[obj.itemId] then
+                                local cur = Q.GetObjProgress and Q.GetObjProgress(prof, qdef.id, i) or 0
+                                local own = Q.CountOwnedItem and Q.CountOwnedItem(prof, obj.itemId) or 0
+                                local need = tonumber(obj.need) or 1
+                                if (cur + own) < need then
+                                    local def = E.GetDef and E.GetDef(obj.itemId) or nil
+                                    if def then
+                                        local catOk = true
+                                        if modeFilter == "ammo" then catOk = (def.cat == "ammo")
+                                        elseif modeFilter == "med" then catOk = (def.cat == "med")
+                                        end
+                                        if catOk then
+                                            seen[obj.itemId] = true
+                                            out[#out + 1] = { id = obj.itemId, def = def, tier = tonumber(def.tier) or 1 }
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function pickQuestLootDrop(ply, mode, chestTier)
+    local needs = getActiveQuestNeededItems(ply, mode)
+    if #needs == 0 then return nil end
+    local cand = needs[math.random(#needs)]
+    local t = cand.tier or 1
+    local ct = tonumber(chestTier) or 2
+    local chance
+    if t <= 2 then
+        chance = 0.42
+    elseif t == 3 then
+        chance = (ct >= 3) and 0.42 or 0.30
+    else
+        chance = (ct >= 4) and 0.42 or ((ct >= 3) and 0.28 or 0.18)
+    end
+    if math.random() < chance then
+        return cand.id
+    end
+    return nil
+end
 
 local function calcCarriedValue(prof)
     if not prof then return 0 end
@@ -407,6 +487,13 @@ function E.GenerateChestGrid(mode, maxTier, ply)
             end
             G.AddItem(grid, G.NewItem(id, amt))
         end
+    end
+    -- Приоритетный дроп предмета по активным заданиям (включая tier 3-4, чтобы квесты реально выполнялись!)
+    local qDrop = pickQuestLootDrop(ply, mode, tier)
+    if qDrop then
+        local qd = E.GetDef(qDrop)
+        local qAmt = (qd and qd.cat == "ammo") and math.max(5, math.min(qd.packAmt or 20, math.floor((qd.packAmt or 20) * 0.6))) or 1
+        G.AddItem(grid, G.NewItem(qDrop, qAmt))
     end
     -- Оружие в ящиках с заметно лучшим шансом и нормальным остатком патронов
     local wepChance = ({ [1] = 0.08, [2] = 0.14, [3] = 0.22, [4] = 0.30 })[tier] or 0.14
@@ -915,13 +1002,15 @@ local function spawnSavedPoints()
         if existingWorld < 4 then
             local floorBuckets = {
                 loot = buildDynamicLootPool(4),
-                food = { "food_bread", "food_chips", "food_water", "food_juice", "food_cola", "food_sausage", "food_tushonka", "food_iskra", "food_energy", "food_choco" },
-                med  = { "med_bandage", "med_army", "med_ai2", "med_analgin", "med_orange", "med_ifak", "med_salewa" },
+                food = { "food_bread", "food_chips", "food_water", "food_juice", "food_cola", "food_sausage", "food_tushonka", "food_sngr_can", "food_iskra", "food_energy", "food_choco" },
+                med  = { "med_bandage", "med_army", "med_ai2", "med_analgin", "med_orange", "med_morphine", "med_ifak", "med_salewa" },
                 ammo = { "ammo_9x19", "ammo_9x18", "ammo_9x21", "ammo_762x25", "ammo_45acp", "ammo_545x39", "ammo_556x45", "ammo_58x42", "ammo_300blk", "ammo_366tkm", "ammo_762x39", "ammo_762x51", "ammo_308me", "ammo_762x54r", "ammo_93x64", "ammo_68x51", "ammo_127x55", "ammo_12x70", "ammo_20x70", "ammo_23x75", "ammo_357", "ammo_40x46" },
                 other = { "rig_bankrobber", "rig_tarzan", "bp_duffle", "bp_daypack", "arm_paca", "helm_ssh68" },
             }
+            local qWorldNeeds = getActiveQuestNeededItems(nil, nil)
             local extraItems = math.Clamp(math.floor(span / 550), 0, 32)
             local targetItems = math.Clamp(math.Round((16 + extraItems) * mult), 10, 80)
+            local qWorldBudget = math.min(4, #qWorldNeeds * 2)
             for i = 1, targetItems do
                 local band = rings[((i - 1) % #rings) + 1]
                 local pos = pickInBand(math.max(360, band[1]), band[2], itemPositions, 150, 380)
@@ -929,9 +1018,15 @@ local function spawnSavedPoints()
                 if pos then
                     local dist = pos:Distance(base)
                     if dist > maxItemDist then maxItemDist = dist end
-                    local cat = pickWeightedCategory(LOOT_WEIGHTS_DEFAULT)
-                    local pool = floorBuckets[cat] or floorBuckets.loot
-                    local id = (cat == "ammo") and pickAmmoBoxWeighted(pool, nil, 0.60) or pool[math.random(#pool)]
+                    local id
+                    if qWorldBudget > 0 and #qWorldNeeds > 0 and math.random() < 0.22 then
+                        id = qWorldNeeds[math.random(#qWorldNeeds)].id
+                        qWorldBudget = qWorldBudget - 1
+                    else
+                        local cat = pickWeightedCategory(LOOT_WEIGHTS_DEFAULT)
+                        local pool = floorBuckets[cat] or floorBuckets.loot
+                        id = (cat == "ammo") and pickAmmoBoxWeighted(pool, nil, 0.60) or pool[math.random(#pool)]
+                    end
                     local d = E.GetDef(id)
                     local amt
                     if d and d.cat == "ammo" then
@@ -1024,10 +1119,12 @@ local function returnAllToBunker(reason, instant)
         cleanupRaidZombies()
         if E.IsMenuHubEnabled() then
             raidReturning = false
+            raidNeedsRespawn = true
             raidEndAt = 0
             raidWarned = {}
             SetGlobalFloat("ZDF_RaidEnd", 0)
             SetGlobalFloat("ZDF_RaidDuration", 0)
+            cleanupRaidLoot(true)
             for _, p in ipairs(player.GetAll()) do
                 if IsValid(p) then E.EnterMenuHub(p) end
             end
@@ -1061,7 +1158,6 @@ end
 local function applyDeathRules(ply)
     local prof = E.GetProfile(ply)
     if not prof or E.IsBunkerMap() or ply._zdfExtracted then return end
-    local mode = E.GetDeathMode()
     local status = ply._zdfMIA and "mia" or "kia"
     local lostVal = 0
     local function addLost(it)
@@ -1071,37 +1167,27 @@ local function applyDeathRules(ply)
         local v = (E.GetItemValue and E.GetItemValue(it)) or ((d.price or 0) * (it.amt or 1))
         lostVal = lostVal + math.max(0, math.floor(tonumber(v) or 0))
     end
-    if mode == 0 then
-        E.SaveProfile(ply)
-        E.Notify(ply, "Режим БЕЗ ПОТЕРЬ: всё снаряжение сохранено.")
-        sendRaidResult(ply, status, { lostVal = 0, returnIn = 15, topItems = {} })
-        return
-    end
     local dropped = {}
-    if mode == 1 then
-        if prof.backpack and prof.backpack.items then
-            for _, it in ipairs(prof.backpack.items) do dropped[#dropped + 1] = it; addLost(it) end
-            prof.backpack.items = {}
+    -- ЖЁСТКИЙ ХАРДКОР: при смерти НАВСЕГДА теряется вся экипировка, карманы, разгрузка, рюкзак и патроны.
+    -- Сохраняются ТОЛЬКО защищённый подсумок ("pouch"), его содержимое и схрон в бункере!
+    for _, slotId in ipairs({ "primary1", "primary2", "pistol", "melee", "helmet", "facecover", "headset", "eyewear", "armband", "nvg", "armor", "rig", "backpack" }) do
+        if prof.equip and prof.equip[slotId] then
+            dropped[#dropped + 1] = prof.equip[slotId]
+            addLost(prof.equip[slotId])
+            prof.equip[slotId] = nil
         end
-        E.Notify(ply, "Мягкий режим: содержимое рюкзака потеряно, экипировка спасена.", "err")
-    else
-        for _, slotId in ipairs({ "primary1", "primary2", "pistol", "melee", "helmet", "facecover", "headset", "eyewear", "armband", "nvg", "armor", "rig", "backpack" }) do
-            -- Защищённый подсумок ("pouch") и его содержимое НИКОГДА не теряются при смерти!
-            if prof.equip and prof.equip[slotId] then dropped[#dropped + 1] = prof.equip[slotId]; addLost(prof.equip[slotId]); prof.equip[slotId] = nil end
-        end
-        for _, gn in ipairs({ "pockets", "rig", "backpack" }) do
-            local g = prof[gn]
-            if g and g.items then
-                for _, it in ipairs(g.items) do dropped[#dropped + 1] = it; addLost(it) end
-                g.items = {}
-            end
-        end
-        prof.ammo = {}
-        if not E.CV.keepMoney:GetBool() then prof.cash = 0 end
-        G.SyncContainerSizes(prof)
-        local pouchSaved = (prof.pouch and prof.pouch.items and #prof.pouch.items > 0) and " Подсумок сохранён!" or ""
-        E.Notify(ply, "Вы погибли! Весь рейд-лут потерян. Схрон в бункере цел." .. pouchSaved, "err")
     end
+    for _, gn in ipairs({ "pockets", "rig", "backpack" }) do
+        local g = prof[gn]
+        if g and g.items then
+            for _, it in ipairs(g.items) do dropped[#dropped + 1] = it; addLost(it) end
+            g.items = {}
+        end
+    end
+    prof.ammo = {}
+    G.SyncContainerSizes(prof)
+    local pouchSaved = (prof.pouch and prof.pouch.items and #prof.pouch.items > 0) and " Подсумок сохранён!" or ""
+    E.Notify(ply, "Вы погибли! Вся экипировка потеряна навсегда. Схрон и подсумок целы." .. pouchSaved, "err")
     if E.CV.dropOnDeath:GetBool() and #dropped > 0 then
         local okBag, errBag = pcall(E.SpawnLootBag, ply:GetPos(), "Сумка " .. ply:Nick(), dropped)
         if not okBag then ErrorNoHalt("[GTarkov] SpawnLootBag err: " .. tostring(errBag) .. "\n") end
@@ -1154,19 +1240,8 @@ function E.SaveRaidSetting(section, key, val)
 end
 
 function E.LoadRaidSettings()
-    local tbl = readSavedRaidCfg()
-    for k, v in pairs(tbl.cv or {}) do
-        local c = E.CV and E.CV[k]
-        if c then applyCvarValue(c, v) end
-    end
-    if E.TM and E.TM.ALLOWED_TH_CVARS then
-        for name, v in pairs(tbl.th or {}) do
-            if E.TM.ALLOWED_TH_CVARS[name] then
-                local cv = GetConVar(name)
-                if cv then cv:SetString(tostring(v)) end
-            end
-        end
-    end
+    -- Правила хардкора зафиксированы; старые переопределения рейда/медицины из JSON игнорируются.
+    if E.CV and E.CV.deathMode then E.CV.deathMode:SetInt(2) end
     if E.TM and E.TM.SyncTHConVars then E.TM.SyncTHConVars() end
 end
 
@@ -1291,6 +1366,7 @@ function E.EnterMenuHub(ply)
     if not anyOut then
         raidEndAt = 0
         raidWarned = {}
+        raidNeedsRespawn = true
         SetGlobalFloat("ZDF_RaidEnd", 0)
         SetGlobalFloat("ZDF_RaidDuration", 0)
     end
@@ -1319,8 +1395,24 @@ function E.DeployFromHub(ply)
     ply:SetNotSolid(false)
     ply:SetMoveType(MOVETYPE_WALK)
     ply:Freeze(false)
-    if E.CV.autoExtracts:GetBool() and #ents.FindByClass("ent_zdf_extract") == 0 then
+    local otherActive = false
+    for _, p in ipairs(player.GetHumans()) do
+        if IsValid(p) and p ~= ply and p._zdfInHub == false and not p._zdfExtracted then
+            otherActive = true; break
+        end
+    end
+    if not otherActive and timer.Exists("ZDF_Ext_ReturnBunkerTimer") then
+        timer.Remove("ZDF_Ext_ReturnBunkerTimer")
+        raidReturning = false
+    end
+    local chestMissing = scripted_ents.GetStored("ent_zd_loot_chest") ~= nil and #ents.FindByClass("ent_zd_loot_chest") == 0
+    local extractMissing = E.CV.autoExtracts:GetBool() and #ents.FindByClass("ent_zdf_extract") == 0
+    local worldMissing = #ents.FindByClass("ent_zdf_world_item") < 4
+    if not otherActive and (raidNeedsRespawn or extractMissing or chestMissing or worldMissing) then
+        cleanupRaidLoot(true)
+        cleanupRaidZombies()
         walkableCache.pts = nil
+        raidNeedsRespawn = false
         spawnSavedPoints()
     end
     ply:SetPos(pickRaidDeployPos(ply))
@@ -1386,7 +1478,7 @@ hook.Add("PlayerInitialSpawn", "ZDF_Ext_PlayerInit", function(ply)
                 if ply._zdfInHub == false then return end
                 E.EnterMenuHub(ply)
                 if dt == 0.55 then
-                    E.Notify(ply, "Важно: настройте режим под себя (потери, таймер, вес, зомби) — введите gtarkov_set в консоли!")
+                    E.Notify(ply, "GTarkov: жёсткий хардкор — при смерти теряется всё кроме подсумка. gtarkov_set — меню и звук.")
                 end
             end)
         end
@@ -1408,7 +1500,7 @@ hook.Add("PlayerInitialSpawn", "ZDF_Ext_PlayerInit", function(ply)
         end
         E.SyncPlayer(ply)
         if E.IsBunkerMap() then
-            E.Notify(ply, "БУНКЕР: [Tab/I] — Инвентарь и торговля. Настройте режим под себя: gtarkov_set в консоли!")
+            E.Notify(ply, "БУНКЕР: [Tab/I] — Инвентарь и торговля. Хардкор зафиксирован; gtarkov_set — меню и звук.")
         else
             E.Notify(ply, "ВЫЛАЗКА (" .. E.GetDeathModeLabel() .. "): ищите ящики/патроны [E], бейте зомби, выход — зелёная точка!")
         end
@@ -1495,7 +1587,7 @@ end
 local function spawnRaidZombie()
     local humans = {}
     for _, p in ipairs(player.GetAll()) do
-        if IsValid(p) and p:Alive() and not p._zdfExtracted then humans[#humans + 1] = p end
+        if IsValid(p) and p:Alive() and not p._zdfExtracted and p._zdfInHub == false then humans[#humans + 1] = p end
     end
     if #humans == 0 then return end
     local base = humans[math.random(#humans)]:GetPos()
@@ -1559,8 +1651,8 @@ hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
         else
             local zombieBuckets = {
                 loot = buildDynamicLootPool(3),
-                food = { "food_cracker", "food_bread", "food_sausage", "food_tushonka", "food_energy", "food_chips", "food_choco", "food_vodka", "food_water", "food_juice", "food_cola" },
-                med  = { "med_bandage", "med_orange", "med_ai2", "med_analgin", "med_army" },
+                food = { "food_cracker", "food_bread", "food_sausage", "food_tushonka", "food_sngr_can", "food_energy", "food_chips", "food_choco", "food_vodka", "food_water", "food_juice", "food_cola" },
+                med  = { "med_bandage", "med_orange", "med_ai2", "med_analgin", "med_morphine", "med_army" },
                 ammo = { "ammo_9x19", "ammo_9x18", "ammo_9x21", "ammo_762x25", "ammo_45acp", "ammo_545x39", "ammo_556x45", "ammo_58x42", "ammo_300blk", "ammo_366tkm", "ammo_762x39", "ammo_762x51", "ammo_308me", "ammo_762x54r", "ammo_93x64", "ammo_68x51", "ammo_127x55", "ammo_12x70", "ammo_20x70", "ammo_23x75" },
             }
             local nDrops = (math.random() < 0.40) and 2 or 1
@@ -1570,6 +1662,11 @@ hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
                 local id = (cat == "ammo") and pickAmmoBoxWeighted(pool, ply, 0.70) or pool[math.random(#pool)]
                 local d = E.GetDef(id)
                 items[#items + 1] = G.NewItem(id, (d and d.cat == "ammo") and math.min(d.packAmt or 24, 24) or 1)
+            end
+            local qz = pickQuestLootDrop(ply, nil, 2)
+            if qz then
+                local qd = E.GetDef(qz)
+                items[#items + 1] = G.NewItem(qz, (qd and qd.cat == "ammo") and math.min(qd.packAmt or 20, 20) or 1)
             end
         end
         E.SpawnLootBag(npc:GetPos(), cls == "npc_antlionguard" and "Трофеи босса" or "Хабар с заражённого", items)
@@ -1735,54 +1832,9 @@ net.Receive("ZDF_Ext_AdminCmd", function(_, ply)
     if cmd == "request_maps" then sendMaps(ply); return end
     if not E.IsAdmin(ply) then E.Notify(ply, "Нужны права администратора!", "err"); return end
 
-    if cmd == "set_cvar" then
-        local c = E.CV[val]
-        local nv = net.ReadString()
-        if c then
-            local clean = applyCvarValue(c, nv) or nv
-            E.SaveRaidSetting("cv", val, clean)
-            if E.TM and E.TM.SyncTHConVars then timer.Simple(0.05, E.TM.SyncTHConVars) end
-            if val == "sandboxBunker" then
-                local on = (clean == "1") and E.IsBunkerMap()
-                for _, p in ipairs(player.GetAll()) do
-                    if IsValid(p) then
-                        if on then p:GodEnable(); p._zdfBunkerGodSet = true
-                        elseif p._zdfBunkerGodSet then p:GodDisable(); p._zdfBunkerGodSet = false end
-                    end
-                end
-            elseif val == "bunkerMap" then
-                SetGlobalBool("ZDF_InBunkerMap", E.IsBunkerMap())
-            end
-            if val == "weightSoft" or val == "weightMax" or val == "deathMode" or val == "bunkerMap" or val == "hungerEnabled" then
-                for _, p in ipairs(player.GetAll()) do
-                    if IsValid(p) then
-                        if E.ApplyWeightSpeed then pcall(E.ApplyWeightSpeed, p) end
-                        if E.SyncPlayer then pcall(E.SyncPlayer, p) end
-                    end
-                end
-            end
-            E.Notify(ply, "Сохранено: " .. c:GetName() .. " = " .. clean)
-        end
-    elseif cmd == "set_th_cvar" then
-        local nv = net.ReadString()
-        local cv = E.TM and E.TM.ALLOWED_TH_CVARS and E.TM.ALLOWED_TH_CVARS[val] and GetConVar(val)
-        if cv then
-            local clean = (nv == "1") and "1" or ((nv == "0") and "0" or (cv:GetBool() and "0" or "1"))
-            cv:SetString(clean)
-            E.SaveRaidSetting("th", val, clean)
-            E.Notify(ply, "TarkovHealth: " .. val .. " = " .. clean)
-        end
-    elseif cmd == "th_heal_all" then
-        if E.TM and E.TM.HealFullForBunker then
-            for _, p in ipairs(player.GetAll()) do
-                if IsValid(p) and p:Alive() then
-                    E.TM.HealFullForBunker(p)
-                    local pr = E.GetProfile and E.GetProfile(p)
-                    if pr and E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, p, pr); E.SaveProfile(p) end
-                end
-            end
-            E.Notify(ply, "Все игроки полностью вылечены (440 HP, еда/вода 100%)!")
-        end
+    if cmd == "set_cvar" or cmd == "set_th_cvar" or cmd == "th_heal_all" then
+        E.Notify(ply, "Настройка рейда и бесплатное лечение отключены (единые правила хардкора).", "err")
+        return
     elseif cmd == "start_raid" then
         local target = E.NormalizeMapName(val)
         if target == "" or not file.Exists("maps/" .. target .. ".bsp", "GAME") then

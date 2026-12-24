@@ -1267,7 +1267,9 @@ buildGridWidget = function(parent, x, y, title, gridName, grid, cellSize, max3D)
                     tipExtra = string.format("\nПатроны: %d / %d (%s)\n[Перетащите коробку патронов сюда или 2×клик для зарядки!]", math.floor(it.magAmmo or 0), math.max(1, tonumber(it.magCap) or def.magCap or 15), def.realCal or "")
                 elseif def.cat == "case" then
                     local ic = (it.inner and it.inner.items) and #it.inner.items or 0
-                    tipExtra = string.format("\nВнутри: %d предм.\n[2×клик или ПКМ — открыть кейс]", ic)
+                    local used = it.inner and G.CountUsedCells and G.CountUsedCells(it.inner) or ic
+                    local cap = it.inner and ((it.inner.w or 3) * (it.inner.h or 3)) or 9
+                    tipExtra = string.format("\nЗанято: %d/%d кл. (%d предм.)\n[2×клик или ПКМ — открыть кейс]", used, cap, ic)
                 elseif def.medMax and def.medMax > 1 then
                     local curR = math.ceil(tonumber(it.medRes) or def.medMax)
                     if stackAmt > 1 then
@@ -1309,9 +1311,9 @@ buildGridWidget = function(parent, x, y, title, gridName, grid, cellSize, max3D)
                         surface.DrawRect(2, h - 6, math.floor((w - 4) * frac), 4)
                         draw.SimpleTextOutlined(string.format("%d/%d", curA, maxA), "ZDF_EFT_Badge", w - 3, (h < 60) and (h - 11) or (h - 13), mc, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 235))
                     elseif def.cat == "case" and it.inner then
-                        local ic = it.inner.items and #it.inner.items or 0
+                        local used = G.CountUsedCells and G.CountUsedCells(it.inner) or (it.inner.items and #it.inner.items or 0)
                         local cap = (it.inner.w or 3) * (it.inner.h or 3)
-                        draw.SimpleTextOutlined(string.format("%d/%d", ic, cap), "ZDF_EFT_Badge", w - 3, h - 9, Color(148, 212, 248), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 235))
+                        draw.SimpleTextOutlined(string.format("%d/%d", used, cap), "ZDF_EFT_Badge", w - 3, h - 9, (used >= cap) and Color(240, 178, 96) or Color(148, 212, 248), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 235))
                     elseif def.medMax and def.medMax > 1 then
                         local curR = math.ceil(tonumber(it.medRes) or def.medMax)
                         local frac = math.Clamp(curR / def.medMax, 0, 1)

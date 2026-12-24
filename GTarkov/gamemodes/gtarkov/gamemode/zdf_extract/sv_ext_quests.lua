@@ -230,9 +230,8 @@ local function bumpObj(ply, prof, qdef, objIdx, delta, toastLabel)
     local nowReady = Q.IsAllObjsDone(prof, qdef)
     if nowReady and not wasReady then
         sendToast(ply, "МОЖНО СДАТЬ: " .. qdef.name, "Откройте вкладку «ЗАДАЧИ» для награды!", "ready")
-        ply:EmitSound("buttons/button17.wav", 55, 128, 0.35)
     elseif nxt == need then
-        sendToast(ply, "ЦЕЛЬ ВЫПОЛНЕНА", (qdef.name .. " — " .. (toastLabel or obj.text)), "prog")
+        sendToast(ply, "ЦЕЛЬ ВЫПОЛНЕНА", (qdef.name .. " — " .. (toastLabel or obj.text)), "subtask")
     end
     return true
 end
@@ -404,7 +403,6 @@ hook.Add("Think", "ZDF_Ext_QuestSpotThink", function()
                         E.SaveProfile(ply)
                         E.SyncPlayer(ply)
                     end
-                    ply:EmitSound("buttons/button3.wav", 55, 118, 0.4)
                     syncSpots(ply)
                 end
             else
@@ -475,8 +473,31 @@ local function grantRewardItem(prof, itemId, amt)
     return placedAny
 end
 
+-- ── Провал задания (звук quest_fail + уведомление) ──
+function Q.FailQuest(ply, qid, reason)
+    if not IsValid(ply) then return false end
+    local qdef = Q.BY_ID[qid]
+    local prof = E.GetProfile(ply)
+    if not qdef or not prof then return false end
+    Q.EnsureProfileFields(prof)
+    local qs = prof.quests and prof.quests[qid]
+    if not qs or qs.status ~= "active" then return false end
+    qs.status = "failed"
+    qs.tracked = nil
+    qs.failAt = os.time()
+    E.SaveProfile(ply)
+    E.SyncPlayer(ply)
+    sendToast(ply, "ЗАДАЧА ПРОВАЛЕНА: " .. qdef.name, tostring(reason or "Контракт можно взять повторно вне рейда."), "fail")
+    return true
+end
+
 -- ── Net-обработчики действий игрока ──
 net.Receive("ZDF_Ext_QuestAccept", function(_, ply)
+    if not (E.IsSafeHub and E.IsSafeHub(ply)) then
+        E.Notify(ply, "Брать задания можно только вне рейда (в бункере или главном меню)!", "err")
+        if E.PlayUISound then E.PlayUISound("ui_error", ply) end
+        return
+    end
     local qid = net.ReadString()
     local qdef = Q.BY_ID[qid]
     local prof = E.GetProfile(ply)
@@ -498,14 +519,18 @@ net.Receive("ZDF_Ext_QuestAccept", function(_, ply)
     }
     E.SaveProfile(ply)
     E.SyncPlayer(ply)
-    sendToast(ply, "ЗАДАЧА ПРИНЯТА", qdef.name, "prog")
-    if E.PlayUISound then E.PlayUISound("ui_tab", ply) end
+    sendToast(ply, "ЗАДАЧА ПРИНЯТА", qdef.name, "accept")
     if ply._zdfInHub == false and not E.IsBunkerMap() then
         Q.RebuildPlayerSpots(ply, false)
     end
 end)
 
 net.Receive("ZDF_Ext_QuestTurnIn", function(_, ply)
+    if not (E.IsSafeHub and E.IsSafeHub(ply)) then
+        E.Notify(ply, "Сдавать предметы по заданиям можно только вне рейда (в бункере или главном меню)!", "err")
+        if E.PlayUISound then E.PlayUISound("ui_error", ply) end
+        return
+    end
     local qid = net.ReadString()
     local objIdx = math.max(1, net.ReadUInt(6) or 1)
     local qdef = Q.BY_ID[qid]
@@ -527,16 +552,22 @@ net.Receive("ZDF_Ext_QuestTurnIn", function(_, ply)
     local take = math.min(needLeft, have)
     local removed = removeItemsFromProfile(prof, obj.itemId, take)
     if removed > 0 then
+        local wasObjDone = (cur + removed) >= (obj.need or 1)
         bumpObj(ply, prof, qdef, objIdx, removed, obj.text)
         local d = E.GetDef and E.GetDef(obj.itemId) or nil
         E.Notify(ply, string.format("Передано: %s ×%d (%s)", d and d.name or obj.itemId, removed, qdef.name))
-        if E.PlayUISound then E.PlayUISound("ui_click", ply) end
+        if not wasObjDone and E.PlayUISound then E.PlayUISound("ui_click", ply) end
         E.SaveProfile(ply)
         E.SyncPlayer(ply)
     end
 end)
 
 net.Receive("ZDF_Ext_QuestComplete", function(_, ply)
+    if not (E.IsSafeHub and E.IsSafeHub(ply)) then
+        E.Notify(ply, "Завершать задания и получать награды можно только вне рейда (в бункере или главном меню)!", "err")
+        if E.PlayUISound then E.PlayUISound("ui_error", ply) end
+        return
+    end
     local qid = net.ReadString()
     local qdef = Q.BY_ID[qid]
     local prof = E.GetProfile(ply)
@@ -575,7 +606,6 @@ net.Receive("ZDF_Ext_QuestComplete", function(_, ply)
     sendToast(ply, "ЗАДАЧА ВЫПОЛНЕНА: " .. qdef.name,
         string.format("+%s • +%d XP • +%s %.2f", E.FormatMoney(cash), rew.xp or 0, tr and tr.tag or "", rew.rep or 0),
         "done")
-    ply:EmitSound("buttons/bell1.wav", 60, 102, 0.4)
     if lostItems > 0 then
         E.Notify(ply, "Внимание: часть предметов не влезла в схрон (" .. lostItems .. ")!", "err")
     end

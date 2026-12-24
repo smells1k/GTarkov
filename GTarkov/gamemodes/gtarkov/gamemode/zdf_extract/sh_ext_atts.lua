@@ -51,6 +51,13 @@ E.SOUNDS = {
     food_use        = { "zdf_eft/food_use.wav",          "npc/barnacle/barnacle_crunch2.wav" },
     drink_use       = { "tarkov_inventory/item/food_bottle_pickup.ogg",  "zdf_eft/drink_use.wav",         "npc/barnacle/barnacle_crunch2.wav" },
     bone_break      = { "zdf_eft/bone_break.wav",        nil },
+    -- Звуки заданий (оригинальные EFT Quest SFX в sound/zdf_eft/)
+    quest_accept    = { "zdf_eft/quest_accept.wav",      "zdf_eft/quest_accept.ogg",    "zdf_eft/quest_accept.mp3",    "zdf_eft/ui_tab.wav" },
+    quest_subtask   = { "zdf_eft/quest_subtask.wav",     "zdf_eft/quest_subtask.ogg",   "zdf_eft/quest_subtask.mp3",   "zdf_eft/ui_click.wav" },
+    quest_complete  = { "zdf_eft/quest_complete.wav",    "zdf_eft/quest_complete.ogg",  "zdf_eft/quest_complete.mp3",  "buttons/bell1.wav" },
+    quest_finished  = { "zdf_eft/quest_finished.wav",    "zdf_eft/quest_finished.ogg",  "zdf_eft/quest_finished.mp3",  "zdf_eft/quest_complete.wav", "buttons/bell1.wav" },
+    quest_turnin    = { "zdf_eft/quest_finished.wav",    "zdf_eft/quest_turnin.wav",    "zdf_eft/quest_turnin.ogg",    "zdf_eft/ui_click.wav" },
+    quest_fail      = { "zdf_eft/quest_fail.wav",        "zdf_eft/quest_fail.ogg",      "zdf_eft/quest_fail.mp3",      "zdf_eft/ui_error.wav" },
 }
 
 if SERVER and resource and resource.AddFile then
@@ -58,8 +65,10 @@ if SERVER and resource and resource.AddFile then
     for _, list in pairs(E.SOUNDS) do
         for _, sp in ipairs(list) do
             if isstring(sp) and string.StartWith(sp, "zdf_eft/") and not addedFiles[sp] then
-                addedFiles[sp] = true
-                resource.AddFile("sound/" .. sp)
+                if not (file and file.Exists) or file.Exists("sound/" .. sp, "GAME") then
+                    addedFiles[sp] = true
+                    resource.AddFile("sound/" .. sp)
+                end
             end
         end
     end

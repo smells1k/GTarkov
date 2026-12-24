@@ -20,6 +20,7 @@ function G.NewGrid(w, h, layoutId, flags)
     end
     if istable(flags) then
         if flags.isPouch then g.isPouch = true end
+        if flags.allowAll then g.allowAll = true end
         if isstring(flags.caseId) and flags.caseId ~= "" then g.caseId = flags.caseId end
         if isstring(flags.kind) and flags.kind ~= "" then g.kind = flags.kind end
     end
@@ -62,6 +63,7 @@ end
 
 function G.GridAllowsItem(grid, itemId)
     if not grid or not itemId then return false end
+    if grid.allowAll then return true end
     local d = E.GetDef and E.GetDef(itemId) or nil
     if grid.isPouch and E.PouchAllows and not E.PouchAllows(itemId) then
         return false, "pouch_deny"
@@ -81,6 +83,7 @@ local function makeInnerSpecGrid(itemId)
     return G.NewGrid(sp.gridW, sp.gridH, sp.layoutId, {
         caseId = sp.caseId,
         isPouch = sp.isPouch,
+        allowAll = sp.allowAll,
         kind = sp.kind,
     })
 end
@@ -300,6 +303,7 @@ local function ensureItemInner(it)
     else
         it.inner.caseId = sp.caseId
         it.inner.isPouch = sp.isPouch and true or nil
+        it.inner.allowAll = sp.allowAll and true or nil
         it.inner.kind = sp.kind
         if sp.layoutId and not it.inner.layoutId then
             it.inner.layoutId = sp.layoutId
@@ -355,6 +359,16 @@ function G.FindItemAnywhere(prof, fromName, uid)
 end
 
 -- Добавляет предмет в сетку: проверка правил подсумка/кейса, стак, затем поиск свободного кармана
+function G.CountUsedCells(grid)
+    if not grid or not istable(grid.items) then return 0 end
+    local used = 0
+    for _, it in ipairs(grid.items) do
+        local w, h = G.GetDims(it)
+        used = used + math.max(1, w) * math.max(1, h)
+    end
+    return used
+end
+
 function G.AddItem(grid, item)
     if not grid or not item then return false, "no_grid" end
     local def = E.GetDef(item.id)
@@ -650,7 +664,7 @@ function G.SyncContainerSizes(prof)
     local pouchIt = prof.equip and prof.equip.pouch or nil
     local pouchDef = pouchIt and E.GetDef(pouchIt.id) or nil
     if pouchDef and pouchDef.gridW then
-        prof.pouch, ov4 = G.ResizeGridKeep(prof.pouch, pouchDef.gridW, pouchDef.gridH, nil, { isPouch = true })
+        prof.pouch, ov4 = G.ResizeGridKeep(prof.pouch, pouchDef.gridW, pouchDef.gridH, nil, { isPouch = true, allowAll = pouchDef.allowAll and true or nil })
     else
         prof.pouch = G.NewGrid(0, 0, nil, { isPouch = true })
     end
@@ -925,7 +939,7 @@ function G.SanitizeProfile(raw)
         prof.backpack = G.NewGrid(0, 0)
     end
     if pouchDef then
-        prof.pouch, ov4 = sanitizeGrid(raw.pouch, pouchDef.gridW, pouchDef.gridH, usedUids, nil, { isPouch = true }, ejected)
+        prof.pouch, ov4 = sanitizeGrid(raw.pouch, pouchDef.gridW, pouchDef.gridH, usedUids, nil, { isPouch = true, allowAll = pouchDef.allowAll and true or nil }, ejected)
     else
         prof.pouch = G.NewGrid(0, 0, nil, { isPouch = true })
     end

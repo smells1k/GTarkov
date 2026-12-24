@@ -28,7 +28,8 @@ local detClipRect = nil
 
 local activeSpots = {}     -- { { id, qid, objIdx, label, kind, pos } }
 local holdState = { spotId = 0, frac = 0, at = 0 }
-local toasts = {}          -- { { title, sub, kind, t0, dur } }
+local toasts = E._QuestToasts or {}          -- { { title, sub, kind, t0, dur } }
+E._QuestToasts = toasts
 
 local COL = {
     bgDark   = Color(12, 13, 12, 232),
@@ -147,12 +148,24 @@ net.Receive("ZDF_Ext_QuestHold", function()
     holdState.at = RealTime()
 end)
 
+local QUEST_TOAST_SOUND = {
+    accept  = "quest_accept",
+    subtask = "quest_subtask",
+    ready   = "quest_complete",
+    done    = "quest_finished",
+    fail    = "quest_fail",
+}
+
 net.Receive("ZDF_Ext_QuestToast", function()
     local title = net.ReadString()
     local sub = net.ReadString()
     local kind = net.ReadString()
-    toasts[#toasts + 1] = { title = title, sub = sub, kind = kind, t0 = RealTime(), dur = (kind == "lvl" or kind == "done") and 4.4 or 3.2 }
+    toasts[#toasts + 1] = { title = title, sub = sub, kind = kind, t0 = RealTime(), dur = (kind == "lvl" or kind == "done" or kind == "fail" or kind == "ready") and 4.4 or 3.4 }
     if #toasts > 4 then table.remove(toasts, 1) end
+    local sk = QUEST_TOAST_SOUND[kind]
+    if sk and E.PlayUISound then
+        E.PlayUISound(sk)
+    end
 end)
 
 -- ── Бейдж для вкладки и нижнего бара хаба ──
@@ -173,16 +186,22 @@ end
 
 local function getFilteredQuests(prof)
     local out = {}
+    local lockedCnt = 0
     local orderW = { ready = 1, active = 2, available = 3, locked = 4, completed = 5 }
     for _, q in ipairs(Q.LIST) do
         if selTrader == "all" or q.trader == selTrader then
             local st = Q.GetStatus(prof, q)
-            local ok = (selFilter == "all")
-                or (selFilter == "active" and (st == "active" or st == "ready"))
-                or (selFilter == "available" and st == "available")
-                or (selFilter == "completed" and st == "completed")
-            if ok then
-                out[#out + 1] = { def = q, status = st, w = orderW[st] or 9 }
+            if st == "locked" then
+                -- По Таркову: недоступные задания скрыты, пока не выполнены требуемые квесты и уровень!
+                lockedCnt = lockedCnt + 1
+            else
+                local ok = (selFilter == "all")
+                    or (selFilter == "active" and (st == "active" or st == "ready"))
+                    or (selFilter == "available" and st == "available")
+                    or (selFilter == "completed" and st == "completed")
+                if ok then
+                    out[#out + 1] = { def = q, status = st, w = orderW[st] or 9 }
+                end
             end
         end
     end
@@ -191,7 +210,7 @@ local function getFilteredQuests(prof)
         if (a.def.minLvl or 1) ~= (b.def.minLvl or 1) then return (a.def.minLvl or 1) < (b.def.minLvl or 1) end
         return a.def.name < b.def.name
     end)
-    return out
+    return out, lockedCnt
 end
 
 -- ── Вкладка «ЗАДАЧИ» внутри ZDF_TarkovScreen (1920x1080 virtual coord) ──
@@ -314,15 +333,17 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
     drawBox(mx0, cy, mw, ch, COL.panel, COL.edge)
     draw.SimpleText("ПОБОЧНЫЕ КОНТРАКТЫ", "ZDFTI.Small", mx0 + S(14), cy + S(16), COL.gold, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
-    local list = getFilteredQuests(prof)
+    local list, lockedCnt = getFilteredQuests(prof)
     local needSel = true
     for _, e in ipairs(list) do if e.def.id == selQuestId then needSel = false; break end end
     if needSel then selQuestId = list[1] and list[1].def.id or nil end
 
+    local inSafeHub = (E.IsSafeHub and E.IsSafeHub(LocalPlayer())) or (E.IsPlayerInHub and E.IsPlayerInHub(LocalPlayer())) or (E.IsBunkerMap and E.IsBunkerMap()) or false
+
     local lcx, lcy, lcw, lch = mx0 + S(6), cy + S(32), mw - S(12), ch - S(38)
     listClipRect = { x = lcx, y = lcy, w = lcw, h = lch }
     local cardH, cardGap = S(78), S(6)
-    local totalH = #list * (cardH + cardGap)
+    local totalH = #list * (cardH + cardGap) + (lockedCnt > 0 and S(40) or 0)
     listScrollMax = math.max(0, totalH - lch + S(10))
     listScroll = math.Clamp(listScroll, 0, listScrollMax)
 
@@ -373,8 +394,12 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
         end
         iy = iy + cardH + cardGap
     end
+    if lockedCnt > 0 then
+        drawBox(lcx + S(2), iy + S(2), lcw - S(8), S(32), Color(20, 22, 20, 210), COL.edge)
+        draw.SimpleText("Ещё закрытых контрактов (откроются после текущих и уровня): " .. lockedCnt, "ZDFTI.Small", lcx + lcw * 0.5, iy + S(18), COL.sub, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
     if #list == 0 then
-        draw.SimpleText("Нет контрактов под выбранный фильтр", "ZDFTI.Mid", lcx + lcw * 0.5, lcy + S(80), COL.sub, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText(lockedCnt > 0 and "Новые контракты откроются после выполнения текущих" or "Нет контрактов под выбранный фильтр", "ZDFTI.Mid", lcx + lcw * 0.5, lcy + S(80), COL.sub, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     render.SetScissorRect(0, 0, 0, 0, false)
 
@@ -456,17 +481,18 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
         surface.SetDrawColor(isDoneObj and COL.green or COL.amber)
         surface.DrawRect(rx + S(34), curY + S(32), math.floor(opw * math.Clamp(cur / need, 0, 1)), S(6))
 
-        -- Кнопка ПЕРЕДАТЬ для turn_in
+        -- Кнопка ПЕРЕДАТЬ для turn_in (СТРОГО вне рейда!)
         if obj.type == "turn_in" and st == "active" and not isDoneObj then
             local have = Q.CountOwnedItem(prof, obj.itemId)
+            local canTurn = inSafeHub and (have > 0)
             local btnW, btnH = S(168), S(22)
             local bxT, byT = rx + rw - S(34) - btnW, curY + S(40)
-            local rBtn = { action = "turn_in", qid = qdef.id, objIdx = i, x = bxT, y = byT, w = btnW, h = btnH, disabled = (have <= 0) }
+            local rBtn = { action = "turn_in", qid = qdef.id, objIdx = i, x = bxT, y = byT, w = btnW, h = btnH, disabled = (not canTurn) }
             if inRect(detClipRect, mx, my) then hitBtns[#hitBtns + 1] = rBtn end
-            local hv = inRect(rBtn, mx, my) and have > 0
-            drawBox(bxT, byT, btnW, btnH, have > 0 and (hv and COL.btnTurnH or COL.btnTurn) or Color(32, 32, 32, 220), have > 0 and COL.amber or COL.edge)
-            draw.SimpleText(have > 0 and "ПЕРЕДАТЬ (" .. math.min(need - cur, have) .. ")" or "НЕТ В СХРОНЕ",
-                "ZDFTI.Small", bxT + btnW * 0.5, byT + btnH * 0.5, have > 0 and color_white or COL.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            local hv = inRect(rBtn, mx, my) and canTurn
+            drawBox(bxT, byT, btnW, btnH, canTurn and (hv and COL.btnTurnH or COL.btnTurn) or Color(32, 32, 32, 220), canTurn and COL.amber or COL.edge)
+            draw.SimpleText(not inSafeHub and "СДАЧА ВНЕ РЕЙДА" or (have > 0 and ("ПЕРЕДАТЬ (" .. math.min(need - cur, have) .. ")") or "НЕТ В СХРОНЕ"),
+                "ZDFTI.Small", bxT + btnW * 0.5, byT + btnH * 0.5, canTurn and color_white or COL.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             draw.SimpleText("В наличии: " .. have, "ZDFTI.Small", rx + S(34), byT + btnH * 0.5, have > 0 and COL.green or COL.sub, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
         curY = curY + oh + S(8)
@@ -515,17 +541,27 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
     surface.SetDrawColor(COL.edge.r, COL.edge.g, COL.edge.b, 200)
     surface.DrawRect(rx + S(20), fyB - S(10), rw - S(40), 1)
     if st == "available" then
-        local r = { action = "accept", qid = qdef.id, x = rx + S(20), y = fyB, w = rw - S(40), h = S(52) }
-        hitBtns[#hitBtns + 1] = r
-        local hv = inRect(r, mx, my)
-        drawBox(r.x, r.y, r.w, r.h, hv and COL.btnAccHv or COL.btnAcc, COL.green)
-        draw.SimpleText("ПРИНЯТЬ ЗАДАНИЕ", "ZDFTI.Mid", r.x + r.w * 0.5, r.y + r.h * 0.5, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        if not inSafeHub then
+            drawBox(rx + S(20), fyB, rw - S(40), S(52), Color(34, 24, 24, 225), COL.red)
+            draw.SimpleText("ПРИНЯТИЕ ЗАДАНИЙ ТОЛЬКО ВНЕ РЕЙДА (В БУНКЕРЕ / МЕНЮ)", "ZDFTI.Small", rx + rw * 0.5, fyB + S(26), Color(242, 168, 162), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        else
+            local r = { action = "accept", qid = qdef.id, x = rx + S(20), y = fyB, w = rw - S(40), h = S(52) }
+            hitBtns[#hitBtns + 1] = r
+            local hv = inRect(r, mx, my)
+            drawBox(r.x, r.y, r.w, r.h, hv and COL.btnAccHv or COL.btnAcc, COL.green)
+            draw.SimpleText("ПРИНЯТЬ ЗАДАНИЕ", "ZDFTI.Mid", r.x + r.w * 0.5, r.y + r.h * 0.5, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
     elseif st == "ready" then
-        local r = { action = "complete", qid = qdef.id, x = rx + S(20), y = fyB, w = rw - S(40), h = S(52) }
-        hitBtns[#hitBtns + 1] = r
-        local hv = inRect(r, mx, my)
-        drawBox(r.x, r.y, r.w, r.h, hv and COL.btnDoneH or COL.btnDone, COL.amber)
-        draw.SimpleText("ЗАВЕРШИТЬ И ПОЛУЧИТЬ НАГРАДУ", "ZDFTI.Mid", r.x + r.w * 0.5, r.y + r.h * 0.5, COL.amber, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        if not inSafeHub then
+            drawBox(rx + S(20), fyB, rw - S(40), S(52), Color(34, 28, 18, 225), COL.amber)
+            draw.SimpleText("СДАЧА И НАГРАДА ТОЛЬКО ВНЕ РЕЙДА (ЭВАКУИРУЙТЕСЬ В БУНКЕР)", "ZDFTI.Small", rx + rw * 0.5, fyB + S(26), COL.amber, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        else
+            local r = { action = "complete", qid = qdef.id, x = rx + S(20), y = fyB, w = rw - S(40), h = S(52) }
+            hitBtns[#hitBtns + 1] = r
+            local hv = inRect(r, mx, my)
+            drawBox(r.x, r.y, r.w, r.h, hv and COL.btnDoneH or COL.btnDone, COL.amber)
+            draw.SimpleText("ЗАВЕРШИТЬ И ПОЛУЧИТЬ НАГРАДУ", "ZDFTI.Mid", r.x + r.w * 0.5, r.y + r.h * 0.5, COL.amber, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
     elseif st == "active" then
         local qs = prof.quests and prof.quests[qdef.id]
         local trk = qs and qs.tracked
@@ -615,38 +651,13 @@ hook.Add("PostDrawTranslucentRenderables", "ZDF_Ext_QuestSpots3D", function(dept
     end
 end)
 
--- ── HUD: 2D-маркеры точек [E], кольцо удержания, трекер, тосты ──
+-- ── HUD: 2D-маркеры точек [E], кольцо удержания, трекер (тосты рисуются в DrawOverlay!) ──
 hook.Add("HUDPaint", "ZDF_Ext_QuestHUD", function()
     local ply = LocalPlayer()
     if not IsValid(ply) or not Q then return end
     if E.CV and E.CV.cleanHud and E.CV.cleanHud:GetBool() then return end
     local sw, sh = ScrW(), ScrH()
     local inHub = ply:GetNWBool("ZDF_InHub", false) or GetGlobalBool("ZDF_InBunkerMap", false)
-
-    -- 1. Тосты уведомлений (видны везде — и в хабе, и в рейде!)
-    if #toasts > 0 then
-        local now = RealTime()
-        local ty = inHub and 84 or 106
-        for i = #toasts, 1, -1 do
-            local tst = toasts[i]
-            local age = now - tst.t0
-            if age > tst.dur then
-                table.remove(toasts, i)
-            else
-                local alpha = math.Clamp(math.min(age / 0.22, (tst.dur - age) / 0.45), 0, 1)
-                local col = (tst.kind == "done" or tst.kind == "lvl") and COL.amber
-                    or (tst.kind == "ready" and COL.green or (tst.kind == "spot" and COL.blue or COL.gold))
-                local tw, th = 390, 48
-                local tx = (sw - tw) * 0.5
-                drawBox(tx, ty, tw, th, Color(12, 14, 13, math.floor(230 * alpha)), Color(col.r, col.g, col.b, math.floor(230 * alpha)))
-                surface.SetDrawColor(col.r, col.g, col.b, math.floor(255 * alpha))
-                surface.DrawRect(tx, ty, 4, th)
-                draw.SimpleText(tst.title, "ZDF_Ext_Text", tx + 14, ty + 16, Color(col.r, col.g, col.b, math.floor(255 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                draw.SimpleText(tst.sub, "ZDF_Ext_Tiny", tx + 14, ty + 34, Color(230, 230, 220, math.floor(235 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                ty = ty + th + 6
-            end
-        end
-    end
 
     if inHub or not ply:Alive() then return end
 

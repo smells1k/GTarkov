@@ -363,7 +363,7 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
     surface.DrawOutlinedRect(tx, 12, topW, topH, 1)
     if inBunker then
         draw.SimpleText("БУНКЕР  //  БЕЗОПАСНАЯ ЗОНА", "ZDF_Ext_Text", sw / 2, 27, Color(200, 174, 120), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        draw.SimpleText("[Tab/I] Инвентарь и торговля   •   gtarkov_set — настройки", "ZDF_Ext_Tiny", sw / 2, 44, Color(156, 156, 144), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("[Tab/I] Инвентарь и торговля   •   gtarkov_set — меню и звук", "ZDF_Ext_Tiny", sw / 2, 44, Color(156, 156, 144), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     else
         local endT = GetGlobalFloat("ZDF_RaidEnd", 0)
         local durT = GetGlobalFloat("ZDF_RaidDuration", 0)
@@ -470,16 +470,25 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
         surface.DrawOutlinedRect(bx + 10, y, bw - 20, 14, 1)
         draw.SimpleTextOutlined(label, "ZDF_Ext_Tiny", bx + 16, y + 7, Color(242, 240, 232), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 230))
     end
+    local useSkMove = (E.Sharktonic and E.Sharktonic.UseSharktonicMovement and E.Sharktonic.UseSharktonicMovement()) or false
     if thOn then
         bar(by + 10, arm / maxArm, Color(78, 138, 188), string.format("БРОНЯ  %d / %d", arm, maxArm))
-        bar(by + 28, stam / maxStam, Color(110, 178, 122), stamLabel)
+        if useSkMove then
+            bar(by + 28, 1, Color(72, 78, 70), "СТАМИНА  →  TARKOV MOVEMENT")
+        else
+            bar(by + 28, stam / maxStam, Color(110, 178, 122), stamLabel)
+        end
         bar(by + 46, w / wMax, wCol, string.format("ВЕС  %.1f / %.0f кг  (%s)", w, wMax, st.wLabel or "НОРМА"))
         draw.SimpleText("БАЛАНС  •  [H] ЗДОРОВЬЕ", "ZDF_Ext_Tiny", bx + 12, by + 79, Color(152, 156, 142), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.SimpleText(E.FormatMoney(ply:GetNWInt("ZDF_Cash", 0)), "ZDF_Ext_Big", bx + bw - 12, by + 79, Color(232, 208, 154), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
     else
         bar(by + 10, hp / maxHp, Color(192, 68, 62), string.format("HP  %d / %d", hp, maxHp))
         bar(by + 28, arm / maxArm, Color(78, 138, 188), string.format("БРОНЯ  %d / %d", arm, maxArm))
-        bar(by + 46, stam / maxStam, Color(110, 178, 122), stamLabel)
+        if useSkMove then
+            bar(by + 46, 1, Color(72, 78, 70), "СТАМИНА  →  TARKOV MOVEMENT")
+        else
+            bar(by + 46, stam / maxStam, Color(110, 178, 122), stamLabel)
+        end
         bar(by + 64, w / wMax, wCol, string.format("ВЕС  %.1f / %.0f кг  (%s)", w, wMax, st.wLabel or "НОРМА"))
 
         -- Раздельные шкалы Еды (энергии) и Воды (гидратации) как в EFT
@@ -822,26 +831,7 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
         end
     end
 
-    -- 5. Тосты
-    local now = RealTime()
-    for i = #E.Toasts, 1, -1 do
-        local t = E.Toasts[i]
-        if now >= t.expire then table.remove(E.Toasts, i) end
-    end
-    for i, t in ipairs(E.Toasts) do
-        local ty = 72 + (i - 1) * 28
-        surface.SetFont("ZDF_Ext_Small")
-        local tw = surface.GetTextSize(t.msg or "")
-        local bw = math.min(sw - 32, math.max(440, tw + 34))
-        local bx = math.floor(sw / 2 - bw / 2)
-        surface.SetDrawColor(14, 16, 13, 232)
-        surface.DrawRect(bx, ty, bw, 24)
-        surface.SetDrawColor(t.err and Color(214, 82, 74, 215) or Color(200, 174, 120, 200))
-        surface.DrawRect(bx, ty, 3, 24)
-        surface.SetDrawColor(66, 72, 60, 195)
-        surface.DrawOutlinedRect(bx, ty, bw, 24, 1)
-        draw.SimpleText(t.msg, "ZDF_Ext_Small", sw / 2, ty + 12, t.err and Color(235, 118, 108) or Color(232, 228, 216), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-    end
+    -- 5. Тосты перенесены в DrawOverlay (ZDF_Ext_OverlayUI), чтобы ВСЕГДА быть поверх инвентаря/хаба/чата!
 
     -- 6. Индикатор надетого ПНВ / тепловизора ([N] вкл/выкл)
     local nvgId = ply:GetNWString("ZDF_NVG", "")
@@ -994,5 +984,272 @@ hook.Add("CreateMove", "ZDF_Ext_SuppressRawReload", function(cmd)
     local def = E.GetWeaponDef and E.GetWeaponDef(aw:GetClass()) or nil
     if def and not def.isGrenade and def.tierKey ~= "melee" and def.tierKey ~= "utility" and def.tierKey ~= "nade" then
         cmd:RemoveKey(IN_RELOAD)
+    end
+end)
+
+-- ════════════════════════════════════════════════════════════════════════════
+--  ЕДИНЫЙ DrawOverlay ПОВЕРХ ВСЕХ VGUI / MakePopup():
+--   • Уведомления [Вылазка] (E.Toasts) + квестовые тосты (E._QuestToasts)
+--   • Живой чат поверх инвентаря / хаба / вкладок (и пропуск открытого чата!)
+-- ════════════════════════════════════════════════════════════════════════════
+E._ChatOverlayLog = E._ChatOverlayLog or {}
+E._ChatIsOpen = E._ChatIsOpen or false
+
+local function pushChatOverlay(segs)
+    if not istable(segs) or #segs == 0 then return end
+    local log = E._ChatOverlayLog
+    log[#log + 1] = { segs = segs, t0 = RealTime(), expire = RealTime() + 10.5 }
+    while #log > 12 do table.remove(log, 1) end
+end
+
+local function argsToChatSegs(...)
+    local segs = {}
+    local curCol = Color(235, 232, 224)
+    local n = select("#", ...)
+    for i = 1, n do
+        local v = select(i, ...)
+        if IsColor(v) or (istable(v) and v.r ~= nil and v.g ~= nil and v.b ~= nil) then
+            curCol = Color(tonumber(v.r) or 255, tonumber(v.g) or 255, tonumber(v.b) or 255)
+        elseif isentity(v) and IsValid(v) and v:IsPlayer() then
+            local tc = team.GetColor(v:Team()) or Color(200, 174, 120)
+            segs[#segs + 1] = { col = Color(tc.r, tc.g, tc.b), txt = v:Nick() }
+        elseif v ~= nil then
+            segs[#segs + 1] = { col = curCol, txt = tostring(v) }
+        end
+    end
+    return segs
+end
+
+if not E._OrigChatAddText and chat and isfunction(chat.AddText) then
+    E._OrigChatAddText = chat.AddText
+    chat.AddText = function(...)
+        pushChatOverlay(argsToChatSegs(...))
+        return E._OrigChatAddText(...)
+    end
+end
+
+hook.Add("OnPlayerChat", "ZDF_Ext_ChatOverlayCap", function(ply, text, teamChat, isDead)
+    local segs = {}
+    if isDead then
+        segs[#segs + 1] = { col = Color(220, 88, 78), txt = "*МЁРТВ* " }
+    end
+    if teamChat then
+        segs[#segs + 1] = { col = Color(128, 198, 138), txt = "(КОМАНДА) " }
+    end
+    if IsValid(ply) and ply:IsPlayer() then
+        local tc = team.GetColor(ply:Team()) or Color(200, 174, 120)
+        segs[#segs + 1] = { col = Color(tc.r, tc.g, tc.b), txt = ply:Nick() }
+        segs[#segs + 1] = { col = Color(235, 232, 224), txt = ": " .. tostring(text or "") }
+    else
+        segs[#segs + 1] = { col = Color(200, 174, 120), txt = "Сервер: " }
+        segs[#segs + 1] = { col = Color(235, 232, 224), txt = tostring(text or "") }
+    end
+    pushChatOverlay(segs)
+end)
+
+hook.Add("ChatText", "ZDF_Ext_ChatTextCap", function(_, _, text, typ)
+    if typ == "chat" then return end
+    if not text or text == "" then return end
+    local col = (typ == "joinleave") and Color(156, 178, 152) or Color(200, 174, 120)
+    pushChatOverlay({ { col = col, txt = tostring(text) } })
+end)
+
+local function syncPopupForChat(open)
+    for _, pnl in ipairs({ E._TarkovScreen, E._HubPanel, E._HubBottomBar }) do
+        if IsValid(pnl) then
+            if pnl.SetPopupStayAtBack then pnl:SetPopupStayAtBack(true) end
+            if open then
+                pnl:SetKeyboardInputEnabled(false)
+            end
+        end
+    end
+    if not open and IsValid(E._TarkovScreen) and E._TarkovScreen:IsVisible() then
+        E._TarkovScreen:SetKeyboardInputEnabled(true)
+    end
+end
+
+hook.Add("StartChat", "ZDF_Ext_ChatOverlayOpen", function()
+    E._ChatIsOpen = true
+    syncPopupForChat(true)
+end)
+
+hook.Add("FinishChat", "ZDF_Ext_ChatOverlayClose", function()
+    E._ChatIsOpen = false
+    syncPopupForChat(false)
+end)
+
+local function isAnyFullscreenOverlay()
+    local ply = LocalPlayer()
+    if IsValid(E._TarkovScreen) and E._TarkovScreen:IsVisible() then return true end
+    if IsValid(E.InvFrame) and E.InvFrame:IsVisible() then return true end
+    if IsValid(E._HubPanel) and E._HubPanel:IsVisible() then return true end
+    if IsValid(ply) and ply:GetNWBool("ZDF_InHub", false) then return true end
+    return false
+end
+
+-- Непрозрачные полноэкранные окна, под которыми нативный чат GMod не виден
+-- (в прозрачном главном меню хаба нативный чат и так виден — дублировать его нельзя!)
+local function isOpaqueOverlayOpen()
+    if IsValid(E._TarkovScreen) and E._TarkovScreen:IsVisible() then return true end
+    if IsValid(E.InvFrame) and E.InvFrame:IsVisible() then return true end
+    if IsValid(E._RaidFrame) and E._RaidFrame:IsVisible() then return true end
+    if IsValid(E._ResultFrame) and E._ResultFrame:IsVisible() then return true end
+    return false
+end
+
+local function questToastColor(kind)
+    if kind == "done" or kind == "lvl" then return Color(232, 192, 92) end
+    if kind == "fail" then return Color(220, 75, 65) end
+    if kind == "ready" or kind == "subtask" then return Color(118, 200, 130) end
+    if kind == "spot" then return Color(98, 174, 224) end
+    return Color(200, 174, 120)
+end
+
+local function drawChatSegments(segs, x, y, maxW, alpha)
+    surface.SetFont("ZDF_Ext_Small")
+    local cx = x
+    for _, sg in ipairs(segs) do
+        local txt = sg.txt or ""
+        local w = surface.GetTextSize(txt)
+        if cx + w > x + maxW then
+            local rem = (x + maxW) - cx
+            if rem <= 14 then break end
+            txt = fitHudText(txt, "ZDF_Ext_Small", rem)
+            w = surface.GetTextSize(txt)
+        end
+        draw.SimpleTextOutlined(txt, "ZDF_Ext_Small", cx, y, Color(sg.col.r, sg.col.g, sg.col.b, math.floor(255 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, math.floor(220 * alpha)))
+        cx = cx + w
+    end
+end
+
+hook.Add("DrawOverlay", "ZDF_Ext_OverlayUI", function()
+    if gui.IsGameUIVisible() then return end
+    if E.CV and E.CV.cleanHud and E.CV.cleanHud:GetBool() then return end
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+
+    local sw, sh = ScrW(), ScrH()
+    local now = RealTime()
+    local fullUI = isAnyFullscreenOverlay()
+    local barH = (E.GetHubBarHeight and E.GetHubBarHeight()) or 0
+
+    -- 1. Чистка устаревших тостов
+    local sysToasts = E.Toasts or {}
+    for i = #sysToasts, 1, -1 do
+        if now >= (sysToasts[i].expire or 0) then table.remove(sysToasts, i) end
+    end
+    local qToasts = E._QuestToasts or {}
+    for i = #qToasts, 1, -1 do
+        local qt = qToasts[i]
+        if (now - (qt.t0 or 0)) > (qt.dur or 3.4) then table.remove(qToasts, i) end
+    end
+
+    -- 2. Отрисовка тостов (квестовые + [Вылазка]) ПОВЕРХ всего VGUI!
+    if fullUI then
+        -- Стиль Escape from Tarkov: правый нижний угол, стек вверх над нижним баром
+        local rx = sw - 18
+        local curBottom = sh - barH - 14
+        for i = #qToasts, 1, -1 do
+            local tst = qToasts[i]
+            local age = now - (tst.t0 or now)
+            local dur = tst.dur or 3.4
+            local alpha = math.Clamp(math.min(age / 0.2, (dur - age) / 0.4), 0, 1)
+            local col = questToastColor(tst.kind)
+            local tw, th = 396, 48
+            local tx = rx - tw
+            local ty = curBottom - th
+            surface.SetDrawColor(10, 12, 11, math.floor(242 * alpha))
+            surface.DrawRect(tx, ty, tw, th)
+            surface.SetDrawColor(col.r, col.g, col.b, math.floor(255 * alpha))
+            surface.DrawRect(tx, ty, 4, th)
+            surface.SetDrawColor(col.r, col.g, col.b, math.floor(175 * alpha))
+            surface.DrawOutlinedRect(tx, ty, tw, th, 1)
+            draw.SimpleText(fitHudText(tst.title, "ZDF_Ext_Text", tw - 22), "ZDF_Ext_Text", tx + 13, ty + 16, Color(col.r, col.g, col.b, math.floor(255 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(fitHudText(tst.sub, "ZDF_Ext_Tiny", tw - 22), "ZDF_Ext_Tiny", tx + 13, ty + 34, Color(230, 230, 220, math.floor(240 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            curBottom = ty - 6
+        end
+        for i = #sysToasts, 1, -1 do
+            local t = sysToasts[i]
+            local rem = (t.expire or now) - now
+            local alpha = math.Clamp(rem / 0.45, 0, 1)
+            surface.SetFont("ZDF_Ext_Small")
+            local tw = math.min(480, math.max(280, surface.GetTextSize(t.msg or "") + 30))
+            local th = 26
+            local tx = rx - tw
+            local ty = curBottom - th
+            local col = t.err and Color(220, 82, 74) or Color(200, 174, 120)
+            surface.SetDrawColor(10, 12, 11, math.floor(240 * alpha))
+            surface.DrawRect(tx, ty, tw, th)
+            surface.SetDrawColor(col.r, col.g, col.b, math.floor(255 * alpha))
+            surface.DrawRect(tx, ty, 3, th)
+            surface.SetDrawColor(66, 72, 60, math.floor(215 * alpha))
+            surface.DrawOutlinedRect(tx, ty, tw, th, 1)
+            draw.SimpleText(fitHudText(t.msg, "ZDF_Ext_Small", tw - 20), "ZDF_Ext_Small", tx + 12, ty + 13, Color(t.err and 238 or 234, t.err and 120 or 230, t.err and 110 or 218, math.floor(255 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            curBottom = ty - 5
+        end
+    else
+        -- В рейде без открытого инвентаря: сверху по центру (поверх всего HUD и VGUI)
+        local tyTop = 72
+        for _, t in ipairs(sysToasts) do
+            surface.SetFont("ZDF_Ext_Small")
+            local tw = surface.GetTextSize(t.msg or "")
+            local bw = math.min(sw - 32, math.max(440, tw + 34))
+            local bx = math.floor(sw / 2 - bw / 2)
+            surface.SetDrawColor(14, 16, 13, 232)
+            surface.DrawRect(bx, tyTop, bw, 24)
+            surface.SetDrawColor(t.err and Color(214, 82, 74, 215) or Color(200, 174, 120, 200))
+            surface.DrawRect(bx, tyTop, 3, 24)
+            surface.SetDrawColor(66, 72, 60, 195)
+            surface.DrawOutlinedRect(bx, tyTop, bw, 24, 1)
+            draw.SimpleText(t.msg, "ZDF_Ext_Small", sw / 2, tyTop + 12, t.err and Color(235, 118, 108) or Color(232, 228, 216), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            tyTop = tyTop + 28
+        end
+        local tyQ = math.max(106, tyTop + 6)
+        for i = #qToasts, 1, -1 do
+            local tst = qToasts[i]
+            local age = now - (tst.t0 or now)
+            local dur = tst.dur or 3.4
+            local alpha = math.Clamp(math.min(age / 0.22, (dur - age) / 0.45), 0, 1)
+            local col = questToastColor(tst.kind)
+            local tw, th = 396, 48
+            local tx = (sw - tw) * 0.5
+            surface.SetDrawColor(12, 14, 13, math.floor(234 * alpha))
+            surface.DrawRect(tx, tyQ, tw, th)
+            surface.SetDrawColor(col.r, col.g, col.b, math.floor(255 * alpha))
+            surface.DrawRect(tx, tyQ, 4, th)
+            surface.SetDrawColor(col.r, col.g, col.b, math.floor(210 * alpha))
+            surface.DrawOutlinedRect(tx, tyQ, tw, th, 1)
+            draw.SimpleText(fitHudText(tst.title, "ZDF_Ext_Text", tw - 22), "ZDF_Ext_Text", tx + 14, tyQ + 16, Color(col.r, col.g, col.b, math.floor(255 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(fitHudText(tst.sub, "ZDF_Ext_Tiny", tw - 22), "ZDF_Ext_Tiny", tx + 14, tyQ + 34, Color(230, 230, 220, math.floor(235 * alpha)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            tyQ = tyQ + th + 6
+        end
+    end
+
+    -- 3. Живые строки чата поверх НЕПРОЗРАЧНЫХ окон (инвентарь / торговцы / барахолка / задачи),
+    --    чтобы не дублировать нативный чат GMod в прозрачном главном меню хаба!
+    local log = E._ChatOverlayLog
+    for i = #log, 1, -1 do
+        if now >= (log[i].expire or 0) then table.remove(log, i) end
+    end
+    if isOpaqueOverlayOpen() and not E._ChatIsOpen and #log > 0 then
+        local maxShow = math.min(8, #log)
+        local maxW = math.min(540, math.floor(sw * 0.42))
+        local rowH = 19
+        local yBase = sh - barH - 42 - rowH * 0.5
+        local bgTop = yBase - (maxShow - 1) * rowH - rowH * 0.5 - 6
+        local bgH = maxShow * rowH + 12
+        local newestAge = log[#log].expire - now
+        local bgAlpha = math.Clamp(newestAge / 1.2, 0, 1)
+        surface.SetDrawColor(6, 8, 7, math.floor(175 * bgAlpha))
+        surface.DrawRect(14, bgTop, maxW + 16, bgH)
+        surface.SetDrawColor(200, 174, 120, math.floor(140 * bgAlpha))
+        surface.DrawRect(14, bgTop, 2, bgH)
+        local row = 0
+        for i = #log, #log - maxShow + 1, -1 do
+            local entry = log[i]
+            local alpha = math.Clamp((entry.expire - now) / 1.2, 0, 1)
+            drawChatSegments(entry.segs, 22, yBase - row * rowH, maxW, alpha)
+            row = row + 1
+        end
     end
 end)
