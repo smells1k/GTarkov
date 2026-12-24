@@ -1808,11 +1808,7 @@ timer.Create("ZDF_Ext_StaminaHunger", 0.5, 0, function()
                     local thDrainMul = thOn and math.Clamp(ply:GetNW2Float("th_stam_drain", 1) or 1, 0.5, 3.0) or 1.0
                     local thRegenMul = thOn and math.Clamp(ply:GetNW2Float("th_stam_regen", 1) or 1, 0, 2.5) or 1.0
                     local thStamRate = thOn and (ply:GetNW2Float("tm_stam_rate", 0) or 0) or 0
-                    local useSkMove = (E.Sharktonic and E.Sharktonic.UseSharktonicMovement and E.Sharktonic.UseSharktonicMovement()) or false
-                    if useSkMove then
-                        -- Стамина и скорость отданы Tarkov Movement (zdf_movement_source = sharktonic)
-                        prof.stamina = maxStam
-                    elseif sprinting then
+                    if sprinting then
                         local drain = 4.5 * (1 + math.max(0, wi.frac - 0.5) * 1.4) * thDrainMul
                         prof.stamina = math.max(0, (prof.stamina or maxStam) - drain)
                     else

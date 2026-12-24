@@ -70,4 +70,4 @@ function GM:IsBunker()
     return ZDF and ZDF.Extract and ZDF.Extract.IsBunkerMap and ZDF.Extract.IsBunkerMap() or false
 end
 
-print("[GTarkov] BUILD 2026-12-24-GTARKOV-HUB-V5.6.4 загружен (zdf_menu_hub=" .. tostring(ZDF.Extract.CV and ZDF.Extract.CV.menuHub and ZDF.Extract.CV.menuHub:GetString() or "?") .. ").")
+print("[GTarkov] BUILD 2026-12-24-GTARKOV-HUB-V5.6.5 загружен (zdf_menu_hub=" .. tostring(ZDF.Extract.CV and ZDF.Extract.CV.menuHub and ZDF.Extract.CV.menuHub:GetString() or "?") .. ").")

@@ -470,25 +470,16 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
         surface.DrawOutlinedRect(bx + 10, y, bw - 20, 14, 1)
         draw.SimpleTextOutlined(label, "ZDF_Ext_Tiny", bx + 16, y + 7, Color(242, 240, 232), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 230))
     end
-    local useSkMove = (E.Sharktonic and E.Sharktonic.UseSharktonicMovement and E.Sharktonic.UseSharktonicMovement()) or false
     if thOn then
         bar(by + 10, arm / maxArm, Color(78, 138, 188), string.format("БРОНЯ  %d / %d", arm, maxArm))
-        if useSkMove then
-            bar(by + 28, 1, Color(72, 78, 70), "СТАМИНА  →  TARKOV MOVEMENT")
-        else
-            bar(by + 28, stam / maxStam, Color(110, 178, 122), stamLabel)
-        end
+        bar(by + 28, stam / maxStam, Color(110, 178, 122), stamLabel)
         bar(by + 46, w / wMax, wCol, string.format("ВЕС  %.1f / %.0f кг  (%s)", w, wMax, st.wLabel or "НОРМА"))
         draw.SimpleText("БАЛАНС  •  [H] ЗДОРОВЬЕ", "ZDF_Ext_Tiny", bx + 12, by + 79, Color(152, 156, 142), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.SimpleText(E.FormatMoney(ply:GetNWInt("ZDF_Cash", 0)), "ZDF_Ext_Big", bx + bw - 12, by + 79, Color(232, 208, 154), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
     else
         bar(by + 10, hp / maxHp, Color(192, 68, 62), string.format("HP  %d / %d", hp, maxHp))
         bar(by + 28, arm / maxArm, Color(78, 138, 188), string.format("БРОНЯ  %d / %d", arm, maxArm))
-        if useSkMove then
-            bar(by + 46, 1, Color(72, 78, 70), "СТАМИНА  →  TARKOV MOVEMENT")
-        else
-            bar(by + 46, stam / maxStam, Color(110, 178, 122), stamLabel)
-        end
+        bar(by + 46, stam / maxStam, Color(110, 178, 122), stamLabel)
         bar(by + 64, w / wMax, wCol, string.format("ВЕС  %.1f / %.0f кг  (%s)", w, wMax, st.wLabel or "НОРМА"))
 
         -- Раздельные шкалы Еды (энергии) и Воды (гидратации) как в EFT

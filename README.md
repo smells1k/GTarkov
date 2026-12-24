@@ -11,10 +11,10 @@
     <img alt="Сайт проекта GTarkov" src="https://img.shields.io/badge/%F0%9F%8C%90_%D0%A1%D0%B0%D0%B9%D1%82_%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82%D0%B0-smells1k.github.io%2FGTarkov-c9aa6c?style=for-the-badge&labelColor=111210">
   </a>
   <a href="https://github.com/smells1k/GTarkov/releases/latest">
-    <img alt="Релиз v2.4.0" src="https://img.shields.io/badge/%F0%9F%93%A6_%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-v2.4.0_(84.6_MB)-4f7f38?style=for-the-badge&labelColor=111210">
+    <img alt="Релиз v2.4.0" src="https://img.shields.io/badge/%F0%9F%93%A6_%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-v2.4.0_(76.2_MB)-4f7f38?style=for-the-badge&labelColor=111210">
   </a>
   <a href="https://github.com/smells1k/GTarkov/releases/tag/v2.4.0">
-    <img alt="Сборка HUB-V5.6.4" src="https://img.shields.io/badge/%D0%A1%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-HUB--V5.6.4-6e7366?style=for-the-badge&labelColor=111210">
+    <img alt="Сборка HUB-V5.6.5" src="https://img.shields.io/badge/%D0%A1%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-HUB--V5.6.5-6e7366?style=for-the-badge&labelColor=111210">
   </a>
 </p>
 
@@ -31,7 +31,7 @@
 
 > **Важно:** **Живых ЧВК-ботов (и ИИ-Диких) в GTarkov НЕ будет** — от идеи полностью отказались. Фокус режима: зомби, лутинг, инвентарь, экономика, квесты, медицина и PvP/кооператив между живыми игроками.
 
-> **Статус проекта:** в активной разработке (`BUILD 2026-12-24-GTARKOV-HUB-V5.6.4` (`v2.4.0`)). Возможны баги и изменения баланса. Единые хардкор-правила: при смерти теряется всё кроме подсумка и схрона. Личные настройки меню и звука: **`gtarkov_set`**.
+> **Статус проекта:** в активной разработке (`BUILD 2026-12-24-GTARKOV-HUB-V5.6.5` (`v2.4.0`)). Возможны баги и изменения баланса. Поддерживается **только обязательная тройка Sharktonic** (`Tarkov Health System` `#3821461534`, `Tarkov Consumables` `#3857452012`, `Tarkov Inventory` `#3857451387`). Единые хардкор-правила: при смерти теряется всё кроме подсумка и схрона. Личные настройки меню и звука: **`gtarkov_set`**.
 
 ## Основные возможности
 

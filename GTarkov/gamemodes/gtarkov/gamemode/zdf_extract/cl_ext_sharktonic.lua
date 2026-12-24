@@ -1,13 +1,13 @@
 if not CLIENT then return end
 -- ============================================================================
---  GTarkov: Клиентский контроллер коллекции Sharktonic’s Tarkov Pack (3822486877)
---  • Перехватывает визуальные и ввод/movement хуки сторонних Tarkov-аддонов
---    (вкл. SetupMove / Move / FinishMove / StartCommand / PreDrawHUD / PostRenderVGUI).
---  • В главном меню хаба и при открытых окнах GTarkov глушит чужие HUD / оверлеи /
---    наклоны / стамину.
---  • При zdf_movement_source "gtarkov" (по умолчанию) ПОЛНОСТЬЮ глушит
---    Tarkov Movement (3823120546) и в рейде, чтобы не перекрывал стамину GTarkov!
---  • Не трогает сам GTarkov (ZDF_*/GTarkov*) и ARC9 (ARC9_*).
+--  GTarkov: Клиентский контроллер обязательной тройки Sharktonic:
+--    • Tarkov Health System (3821461534)
+--    • Tarkov Consumables   (3857452012)
+--    • Tarkov Inventory     (3857451387) — только ассеты, встроенный UI выкл.
+--  • В главном меню хаба и при открытых окнах GTarkov временно скрывает
+--    HUD Tarkov Health System (tarkov_health_hud_mode 0) и глушит визуальные /
+--    бинд-хуки только этой тройки, чтобы не перекрывали интерфейс GTarkov.
+--  • Не трогает сам GTarkov (ZDF_*/GTarkov*), ARC9 (ARC9_*) и прочие аддоны.
 -- ============================================================================
 ZDF = ZDF or {}
 ZDF.Extract = ZDF.Extract or {}
@@ -17,7 +17,7 @@ E.Sharktonic = E.Sharktonic or {}
 local SK = E.Sharktonic
 
 local cvControl = CreateClientConVar("zdf_sharktonic_control", "1", true, false,
-    "Автоуправление HUD/вводом аддонов коллекции Sharktonic в меню и UI GTarkov", 0, 1)
+    "Автоуправление HUD/биндами обязательной тройки Sharktonic в меню и UI GTarkov", 0, 1)
 
 local VISUAL_EVENTS = {
     HUDPaint = true,
@@ -33,71 +33,30 @@ local VISUAL_EVENTS = {
     HUDShouldDraw = true,
 }
 
-local INPUT_EVENTS = {
+local BIND_EVENTS = {
     PlayerBindPress = true,
-    InputMouseApply = true,
-    CreateMove = true,
-    SetupMove = true,
-    Move = true,
-    FinishMove = true,
-    StartCommand = true,
-    CalcView = true,
-    CalcViewModelView = true,
-    PreDrawViewModel = true,
-    KeyPress = true,
-    Think = true,
 }
 
 local ALL_EVENTS = {}
 for k in pairs(VISUAL_EVENTS) do ALL_EVENTS[#ALL_EVENTS + 1] = k end
-for k in pairs(INPUT_EVENTS) do ALL_EVENTS[#ALL_EVENTS + 1] = k end
+for k in pairs(BIND_EVENTS) do ALL_EVENTS[#ALL_EVENTS + 1] = k end
 
-local MATCH_PATTERNS = {
-    "tarkov", "tk_", "tmove", "thurt", "tlhs", "tanim",
-    "tvoice", "tweapon", "tragdoll", "tsound", "tcons",
-    "tinv", "t_health", "t_move", "t_hurt", "t_wpn", "t_inv",
-    "sharktonic", "eft_hud", "eft_move", "eft_health", "eft_voice",
+-- Только идентификаторы обязательной тройки: Health / Consumables (Supplies) / Inventory
+local CORE_PATTERNS = {
+    "tarkovhealth", "tarkov_health", "t_health",
+    "tarkovsupplies", "tarkov_supplies",
+    "tarkovconsumables", "tarkov_consumables",
+    "tarkovinventory", "tarkov_inventory", "tarkov_inv",
 }
 
-local function isSharktonicHook(id)
+local function isCoreSharktonicHook(id)
     local s = string.lower(tostring(id or ""))
     if s == "" then return false end
     if string.find(s, "zdf", 1, true) or string.find(s, "gtarkov", 1, true) or string.find(s, "arc9", 1, true) then return false end
-    for _, pat in ipairs(MATCH_PATTERNS) do
+    for _, pat in ipairs(CORE_PATTERNS) do
         if string.find(s, pat, 1, true) then return true end
     end
     return false
-end
-
-local function isMovementHook(id)
-    local s = string.lower(tostring(id or ""))
-    if string.find(s, "tarkovsounds", 1, true) then return false end
-    if string.find(s, "tarkovmovement", 1, true) or string.find(s, "tarkov_move", 1, true)
-       or string.find(s, "tmove", 1, true) or string.find(s, "t_move", 1, true) then
-        return true
-    end
-    return false
-end
-
-local function isWeaponHUDId(id)
-    local s = string.lower(tostring(id or ""))
-    return string.find(s, "weapon", 1, true)
-        or string.find(s, "interact", 1, true)
-        or string.find(s, "wpn", 1, true)
-end
-
-local function isGTarkovInteractable(ent)
-    if not IsValid(ent) then return false end
-    local cls = string.lower(ent:GetClass() or "")
-    if string.StartWith(cls, "ent_zdf_") then return true end
-    if ent:GetNWBool("ZDF_Chest", false) then return true end
-    if ent:GetNWBool("ZDF_ExtractZone", false) then return true end
-    return false
-end
-
-function SK.UseSharktonicMovement()
-    local mode = string.lower(string.Trim((E.CV and E.CV.movementSource and E.CV.movementSource:GetString()) or "gtarkov"))
-    return mode == "sharktonic"
 end
 
 local function isPlayerInHubOrUI()
@@ -118,51 +77,18 @@ local function isPlayerInHubOrUI()
 end
 SK.ShouldHide = isPlayerInHubOrUI
 
-local function isAimingAtGTarkovEnt()
-    local ply = LocalPlayer()
-    if not IsValid(ply) then return false end
-    local tr = ply:GetEyeTrace()
-    if tr and IsValid(tr.Entity) and tr.HitPos:DistToSqr(ply:EyePos()) <= (140 * 140) then
-        return isGTarkovInteractable(tr.Entity)
-    end
-    return false
-end
-
 SK._Wrapped = SK._Wrapped or {}
 local wrapped = SK._Wrapped
 
-local function makeWrapper(evName, id, origFn)
+local function makeWrapper(evName, origFn)
     local isVis = VISUAL_EVENTS[evName] or false
-    local isBind = (evName == "PlayerBindPress")
-    local isMove = isMovementHook(id)
-    local isWepHUD = isWeaponHUDId(id)
-    local isUseHook = isWepHUD and (isBind or evName == "HUDPaint" or evName == "PostDrawHUD" or evName == "DrawOverlay")
-    local isThink = (evName == "Think")
-
+    local isBind = BIND_EVENTS[evName] or false
     return function(...)
         if not cvControl:GetBool() then
             return origFn(...)
         end
-        -- Когда выбрана родная система движения GTarkov (по умолчанию),
-        -- Tarkov Movement ПОЛНОСТЬЮ отключён — и в меню, и в рейде!
-        if isMove and not SK.UseSharktonicMovement() then
+        if isPlayerInHubOrUI() and (isVis or isBind) then
             return
-        end
-        if isPlayerInHubOrUI() then
-            -- В хабе/инвентаре не трогаем фоновые Think (кроме movement), глушим весь визуал/ввод
-            if isVis or (INPUT_EVENTS[evName] and not isThink) then
-                return
-            end
-        end
-        if isUseHook and isAimingAtGTarkovEnt() then
-            if isBind then
-                local _, bind = ...
-                if isstring(bind) and string.find(string.lower(bind), "+use", 1, true) then
-                    return
-                end
-            else
-                return
-            end
         end
         return origFn(...)
     end
@@ -178,9 +104,9 @@ function SK.ScanAndWrap()
             wrapped[evName] = wrapped[evName] or {}
             local wEv = wrapped[evName]
             for id, fn in pairs(evTbl) do
-                if isfunction(fn) and isSharktonicHook(id) and not wEv[id] then
+                if isfunction(fn) and isCoreSharktonicHook(id) and not wEv[id] then
                     wEv[id] = fn
-                    hook.Add(evName, id, makeWrapper(evName, id, fn))
+                    hook.Add(evName, id, makeWrapper(evName, fn))
                     newlyWrapped = newlyWrapped + 1
                 end
             end
@@ -215,22 +141,9 @@ local function setConVarTemp(name, hide, hideVal)
     end
 end
 
-local HIDE_CONVARS = {
-    { name = "tarkov_health_hud_mode", val = "0" },
-    { name = "tarkov_movement_hud",    val = "0" },
-    { name = "tarkov_movement_hud_enabled", val = "0" },
-    { name = "tarkov_weapon_hud",      val = "0" },
-    { name = "tarkov_hurt_enabled",    val = "0" },
-}
-
 hook.Add("Think", "ZDF_Ext_SharktonicCLGuard", function()
     if not cvControl:GetBool() then return end
-    local hide = isPlayerInHubOrUI()
-    local killMove = not SK.UseSharktonicMovement()
-    for _, spec in ipairs(HIDE_CONVARS) do
-        local forceHide = hide or (killMove and string.find(spec.name, "movement", 1, true) ~= nil)
-        setConVarTemp(spec.name, forceHide, spec.val)
-    end
+    setConVarTemp("tarkov_health_hud_mode", isPlayerInHubOrUI(), "0")
 end)
 
 hook.Add("InitPostEntity", "ZDF_Ext_SharktonicCLInit", function()
@@ -251,9 +164,8 @@ end)
 concommand.Add("zdf_sharktonic_status", function()
     SK.ScanAndWrap()
     local total = 0
-    print("══════ [GTarkov Sharktonic Control] ══════")
+    print("══════ [GTarkov Sharktonic Control — обязательная тройка] ══════")
     print("zdf_sharktonic_control = " .. cvControl:GetString()
-        .. " | zdf_movement_source = " .. tostring((E.CV and E.CV.movementSource and E.CV.movementSource:GetString()) or "gtarkov")
         .. " | hideNow = " .. tostring(isPlayerInHubOrUI()))
     for _, evName in ipairs(ALL_EVENTS) do
         local evMap = wrapped[evName]
@@ -267,26 +179,10 @@ concommand.Add("zdf_sharktonic_status", function()
             end
         end
     end
-    print("Итого перехвачено хуков: " .. total)
-    print("Активные ConVar-ы:")
-    for _, nm in ipairs({ "tarkov_inventory_enabled", "tarkov_health_hud_mode", "tarkov_health_sprint_damage", "tarkov_movement_hud", "tarkov_movement_hud_enabled", "tarkov_movement_enabled", "tarkov_weapon_hud", "tarkov_hurt_enabled" }) do
+    print("Итого перехвачено хуков тройки: " .. total)
+    print("ConVar-ы обязательной тройки:")
+    for _, nm in ipairs({ "tarkov_inventory_enabled", "tarkov_health_hud_mode", "tarkov_health_sprint_damage" }) do
         if ConVarExists(nm) then print("  " .. nm .. " = " .. GetConVar(nm):GetString()) end
     end
-    local wp = vgui.GetWorldPanel()
-    if IsValid(wp) then
-        local found = {}
-        for _, ch in ipairs(wp:GetChildren() or {}) do
-            if IsValid(ch) and ch:IsVisible() then
-                local nm = string.lower(tostring(ch:GetName() or ""))
-                local cn = string.lower(tostring(ch:GetClassName() or ""))
-                if string.find(nm, "tarkov", 1, true) or string.find(cn, "tarkov", 1, true)
-                   or string.find(nm, "eft", 1, true) or string.find(nm, "move", 1, true) then
-                    local x, y = ch:GetPos()
-                    found[#found + 1] = string.format("%s/%s (%dx%d @ %d,%d)", ch:GetName() or "?", ch:GetClassName() or "?", ch:GetWide(), ch:GetTall(), x, y)
-                end
-            end
-        end
-        if #found > 0 then print("VGUI панели Tarkov: " .. table.concat(found, "; ")) end
-    end
-    print("══════════════════════════════════════════")
+    print("════════════════════════════════════════════════════════════════")
 end)

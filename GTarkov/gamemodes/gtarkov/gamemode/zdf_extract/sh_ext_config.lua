@@ -15,7 +15,6 @@ E.CV = {
     lootMult       = CreateConVar("zdf_raid_loot_mult",      "1.0",   FLAGS_R, "Множитель количества и редкости лута в вылазках", 0.3, 3.0),
     enemyDensity   = CreateConVar("zdf_raid_enemy_density",  "1.0",   FLAGS_R, "Плотность автоспавна зомби в вылазке (0=только ZNS)", 0, 3.0),
     enemyHP        = CreateConVar("zdf_raid_enemy_hp",       "1.0",   FLAGS_R, "Множитель здоровья зомби в вылазке", 0.5, 4.0),
-    movementSource = CreateConVar("zdf_movement_source",     "gtarkov", FLAGS_R, "Система движения/стамины: gtarkov (родная GTarkov, Tarkov Movement выключен) или sharktonic (Tarkov Movement)"),
     weightSoft     = CreateConVar("zdf_weight_soft",         "25",    FLAGS_R, "Порог лёгкого перегруза (кг)", 10, 120),
     weightMax      = CreateConVar("zdf_weight_max",          "45",    FLAGS_R, "Максимальный переносимый вес (кг)", 20, 200),
     startCash      = CreateConVar("zdf_start_cash",          "8500",  FLAGS_R, "Стартовые деньги $ для нового игрока", 0, 50000),
