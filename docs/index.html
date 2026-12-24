@@ -1601,6 +1601,242 @@
     .winter-badge .flake, .winter-badge .warm-dot, .gt-bulb { animation: none !important; }
   }
 
+
+  /* === GTARKOV CHANGELOG TIMELINE === */
+  .cl-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 0 24px;
+  }
+  .cl-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cl-filter-btn {
+    padding: 6px 12px;
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #c2c8be;
+    background: rgba(16, 22, 26, 0.72);
+    border: 1px solid rgba(118, 134, 128, 0.34);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .cl-filter-btn:hover {
+    color: #fff;
+    border-color: rgba(190, 210, 198, 0.62);
+    background: rgba(30, 40, 46, 0.82);
+  }
+  .cl-filter-btn.active {
+    color: #10120f;
+    background: var(--gold, #c8ae78);
+    border-color: var(--gold, #c8ae78);
+    font-weight: 700;
+  }
+  html.winter-on .cl-filter-btn.active {
+    background: linear-gradient(90deg, #b8e1fb 0%, #e4d09b 100%);
+    border-color: rgba(188, 224, 248, 0.85);
+    color: #0b1116;
+  }
+  .cl-gh-link {
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    color: #d6c294;
+    text-decoration: none;
+    border-bottom: 1px dashed rgba(214, 194, 148, 0.45);
+    padding-bottom: 2px;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .cl-gh-link:hover { color: #fff; border-color: #fff; }
+
+  .cl-timeline {
+    position: relative;
+    padding-left: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .cl-timeline::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 10px;
+    bottom: 10px;
+    width: 1px;
+    background: linear-gradient(180deg, rgba(162, 212, 248, 0.62) 0%, rgba(200, 174, 120, 0.36) 45%, rgba(92, 102, 92, 0.22) 100%);
+  }
+  .cl-entry {
+    position: relative;
+    padding: 0;
+    overflow: hidden;
+  }
+  .cl-entry::before {
+    content: "";
+    position: absolute;
+    left: -25px;
+    top: 22px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #5b665c;
+    border: 2px solid #0b1014;
+    box-shadow: 0 0 0 1px rgba(160, 178, 168, 0.45);
+  }
+  .cl-entry.is-latest::before {
+    background: #9ad8ff;
+    box-shadow: 0 0 0 1px rgba(154, 216, 255, 0.8), 0 0 14px rgba(154, 216, 255, 0.85);
+  }
+  .cl-entry > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 16px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    user-select: none;
+    border-bottom: 1px solid transparent;
+    transition: background 0.15s ease;
+  }
+  .cl-entry > summary::-webkit-details-marker { display: none; }
+  .cl-entry > summary:hover { background: rgba(255, 255, 255, 0.03); }
+  .cl-entry[open] > summary {
+    border-bottom-color: rgba(130, 152, 164, 0.2);
+    background: rgba(18, 28, 36, 0.34);
+  }
+  .cl-sum-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .cl-ver {
+    font-family: var(--font-head, var(--font-body));
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #f3efe2;
+  }
+  .cl-build {
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    padding: 3px 8px;
+    color: #d8c393;
+    background: rgba(200, 174, 120, 0.12);
+    border: 1px solid rgba(200, 174, 120, 0.34);
+  }
+  .cl-latest-pill {
+    font-family: var(--font-mono, monospace);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 3px 7px;
+    color: #0b141c;
+    background: linear-gradient(90deg, #9ad8ff, #d7f0ff);
+    box-shadow: 0 0 12px rgba(154, 216, 255, 0.35);
+  }
+  .cl-sum-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    color: #9fb0ba;
+  }
+  .cl-rel-link {
+    color: #c8d6df;
+    text-decoration: none;
+    border: 1px solid rgba(132, 162, 182, 0.34);
+    padding: 3px 8px;
+    transition: all 0.15s;
+  }
+  .cl-rel-link:hover { color: #fff; border-color: #fff; background: rgba(255,255,255,0.08); }
+  .cl-chev {
+    display: inline-block;
+    transition: transform 0.18s ease;
+    color: #9fb0ba;
+    font-size: 12px;
+  }
+  .cl-entry[open] .cl-chev { transform: rotate(90deg); }
+
+  .cl-body {
+    padding: 16px 20px 18px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+  }
+  .cl-group { display: flex; flex-direction: column; gap: 8px; }
+  .cl-group[hidden] { display: none; }
+  .cl-tag {
+    display: inline-flex;
+    align-self: flex-start;
+    font-family: var(--font-mono, monospace);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+  }
+  .cl-tag.add { color: #8fe3a6; background: rgba(74, 168, 98, 0.14); border-color: rgba(118, 210, 140, 0.36); }
+  .cl-tag.chg { color: #efd28e; background: rgba(200, 168, 92, 0.14); border-color: rgba(224, 192, 118, 0.36); }
+  .cl-tag.fix { color: #90d2ff; background: rgba(74, 152, 212, 0.14); border-color: rgba(124, 198, 248, 0.36); }
+  .cl-tag.next { color: #c4cabf; background: rgba(128, 136, 126, 0.14); border-color: rgba(162, 170, 158, 0.32); }
+
+  .cl-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cl-list li {
+    position: relative;
+    padding-left: 14px;
+    font-size: 13.5px;
+    line-height: 1.48;
+    color: #d6dcd7;
+  }
+  .cl-list li::before {
+    content: "▸";
+    position: absolute;
+    left: 0;
+    top: 0;
+    color: rgba(168, 198, 216, 0.6);
+    font-size: 11px;
+  }
+  .cl-list code {
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(160, 180, 190, 0.18);
+    color: #ece6d2;
+  }
+  .cl-empty {
+    grid-column: 1 / -1;
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    color: #93a0a8;
+    padding: 6px 0;
+  }
+  @media (max-width: 640px) {
+    .cl-timeline { padding-left: 20px; }
+    .cl-entry::before { left: -17px; }
+    .cl-body { grid-template-columns: 1fr; padding: 14px 16px; }
+    .cl-entry > summary { padding: 14px 16px; }
+  }
+
 </style>
 <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=2">
 <link rel="icon" href="./favicon.ico?v=2" sizes="any">
@@ -1630,6 +1866,7 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
       <a href="#addons">Аддоны</a>
       <a href="#controls">Команды</a>
       <a href="#roadmap">Планы</a>
+      <a href="#changelog">Логи</a>
       <a class="nav-cta" href="https://github.com/smells1k/GTarkov/releases/latest" target="_blank" rel="noopener">Скачать</a>
       <button type="button" class="winter-toggle" id="winter-toggle" title="Включить / выключить зимний ивент (снег, фон, гирлянды)" aria-pressed="true">❄ <span class="wt-label">ЗИМА</span></button>
     </nav>
@@ -2059,6 +2296,128 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
         <h4 data-edit="stage_2_title" data-edit-mode="text">Полноценный мультиплеер</h4>
         <p data-edit="stage_2_desc">Отряды, серверная синхронизация контейнеров и лута, режимы PvE/PvP, барахолка игроков, анти-дюп проверки и дельта-оптимизация трафика для стабильных рейдов на сервере.</p>
       </div>
+    </div>
+  </section>
+  
+  <!-- CHANGELOG -->
+  <section class="block" id="changelog">
+    <div class="sec-kicker">// ИСТОРИЯ ОБНОВЛЕНИЙ</div>
+    <h2 class="sec-title">Changelog</h2>
+    <p class="sec-lead">Все ключевые изменения сборок <code>HUB-V*</code>, релизов и сайта. Последняя версия открыта, прошлые — разворачиваются по клику.</p>
+
+    <div class="cl-head-row">
+      <div class="cl-filters" role="group" aria-label="Фильтр изменений">
+        <button type="button" class="cl-filter-btn active" data-cl-filter="all">Все</button>
+        <button type="button" class="cl-filter-btn" data-cl-filter="add">Добавлено</button>
+        <button type="button" class="cl-filter-btn" data-cl-filter="chg">Изменено</button>
+        <button type="button" class="cl-filter-btn" data-cl-filter="fix">Исправлено</button>
+      </div>
+      <a class="cl-gh-link" href="https://github.com/smells1k/GTarkov/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Открыть CHANGELOG.md на GitHub ↗</a>
+    </div>
+
+    <div class="cl-timeline" id="cl-timeline">
+
+      <details class="eft-card cl-entry is-latest" open>
+        <summary>
+          <div class="cl-sum-left">
+            <span class="cl-ver">v2.2.0</span>
+            <span class="cl-build">HUB-V4.6</span>
+            <span class="cl-latest-pill">LATEST</span>
+          </div>
+          <div class="cl-sum-right">
+            <span>2026-12-24</span>
+            <a class="cl-rel-link" href="https://github.com/smells1k/GTarkov/releases/tag/v2.2.0" target="_blank" rel="noopener" onclick="event.stopPropagation()">Релиз ↗</a>
+            <span class="cl-chev">▸</span>
+          </div>
+        </summary>
+        <div class="cl-body">
+          <div class="cl-group" data-cl-type="add">
+            <span class="cl-tag add">Добавлено</span>
+            <ul class="cl-list">
+              <li><b>Живые 3D-иконки ARC9 EFT</b> (<code>HUB-V4.0–V4.5</code>): вложенные заводские обвесы (<code>defTree</code>), левый профиль и авто-кадрирование <code>92%×88%</code> (<code>zdf_live_fill</code>).</li>
+              <li><b>Новый нижний бар EFT</b> (<code>HUB-V4.6</code>): <code>≡ ГЛАВНОЕ МЕНЮ</code> + <code>₽ • HP</code> слева; плотно <code>ПЕРСОНАЖ</code> / <code>ТОРГОВЦЫ</code> / <code>БАРАХОЛКА</code> / <code>⚙</code> справа, иконки и звук <i>Tarkov Inventory</i>.</li>
+              <li><b>Россыпь 33 патронов</b> (<code>round_*.png</code>) вместо 71 запечатанной коробки (<code>HUB-V3.8–V3.8.1</code>).</li>
+              <li><b>Drag-and-drop</b> контейнеров и инжекторов (<code>HUB-V3.7</code>) и <b>двусторонний ховер</b> слот ↔ обвес до глубины 5 (<code>HUB-V3.9</code>).</li>
+              <li><b>Медицина и хирургия в хабе</b> (<code>HUB-V3.4–V3.6.1</code>, <code>V3.9.1–V3.9.2</code>): голова/грудь, снятие кровотечений, регенерация, сохранение HP, авто-сброс капа, без штрафа макс. HP от CMS/Surv12 в хабе, ручной хотбар и <code>+1</code>.</li>
+            </ul>
+          </div>
+          <div class="cl-group" data-cl-type="chg">
+            <span class="cl-tag chg">Изменено</span>
+            <ul class="cl-list">
+              <li><b>Отключено Q-меню</b> (Sandbox SpawnMenu) в <code>cl_init.lua</code>: блок <code>SpawnMenuEnabled</code>, <code>SpawnMenuOpen</code>, <code>OnSpawnMenuOpen</code> и бинда <code>+menu</code> для всех, включая админа и singleplayer.</li>
+              <li><b>Зимний ивент 2026–2027 на сайте</b>: заснеженный ночной порт с параллаксом, ламповые гирлянды, 3-слойный снег, иней, матовые карточки и кнопка <code>❄ ЗИМА / НОЧЬ</code>.</li>
+              <li>Обновлены <code>README.md</code>, блок <code>About</code> со ссылкой на сайт, секция 3D-иконок и сохранён 6-й скриншот из админки.</li>
+            </ul>
+          </div>
+          <div class="cl-group" data-cl-type="fix">
+            <span class="cl-tag fix">Исправлено</span>
+            <ul class="cl-list">
+              <li><b>РПД</b> (<code>c_rpd.mdl</code>, <code>HUB-V4.4</code>): скрыта висящая лента, отображается короб/барабан.</li>
+              <li><code>A.ParseItemId</code> (<code>HUB-V3.9.3</code>): починен парсинг ID предметов.</li>
+              <li>Вкладка <code>ЭФФЕКТЫ</code> (<code>HUB-V3.2</code>) и миниатюры превью карт (<code>HUB-V3.1</code>).</li>
+              <li>Фон зимнего ивента на сайте (<code>cc296d4</code>): <code>#winter-bg</code> выведен над фоном <code>body</code> (<code>z-index: 0</code>).</li>
+            </ul>
+          </div>
+          <div class="cl-group" data-cl-type="next">
+            <span class="cl-tag next">Далее</span>
+            <ul class="cl-list">
+              <li>Живые 3D-иконки с обвесами для <b>MW Base</b> (<code>mg_*</code>).</li>
+              <li>Все <b>11 треков Geneburn OST</b> лежат внутри <code>GTarkov.zip</code> (74.4 МБ).</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <details class="eft-card cl-entry">
+        <summary>
+          <div class="cl-sum-left">
+            <span class="cl-ver">v2.1.0</span>
+            <span class="cl-build">HUB-V3</span>
+          </div>
+          <div class="cl-sum-right">
+            <span>2026-12-23</span>
+            <a class="cl-rel-link" href="https://github.com/smells1k/GTarkov/releases/tag/v2.1.0" target="_blank" rel="noopener" onclick="event.stopPropagation()">Релиз ↗</a>
+            <span class="cl-chev">▸</span>
+          </div>
+        </summary>
+        <div class="cl-body">
+          <div class="cl-group" data-cl-type="add">
+            <span class="cl-tag add">Добавлено</span>
+            <ul class="cl-list">
+              <li><b>11 OST-треков Geneburn</b> (<code>track1</code>–<code>track11.ogg</code>, ~48.5 МБ) в релизном архиве.</li>
+              <li><b>Интегрированное меню EFT</b>: живой фон карты с <code>pp/blurscreen</code>, дыхание камеры, дым/пыль, 3 кнопки в центре и встроенный выбор карт (<code>В РЕЙД</code>).</li>
+              <li>Консольное окно настроек <code>gtarkov_set</code> (<code>F4</code> и <code>M</code> отключены).</li>
+              <li>Вкладка <b>«ЗДОРОВЬЕ»</b> в стиле EFT Wiki с поиском и фильтрами медикаментов.</li>
+              <li>Сохранение HP и травм из рейда в бункере/хабе и сайт с <code>#admin</code> на GitHub Pages.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <details class="eft-card cl-entry">
+        <summary>
+          <div class="cl-sum-left">
+            <span class="cl-ver">v2.0.0</span>
+            <span class="cl-build">REBRAND</span>
+          </div>
+          <div class="cl-sum-right">
+            <span>2026-12-23</span>
+            <a class="cl-rel-link" href="https://github.com/smells1k/GTarkov/releases/tag/v2.0.0" target="_blank" rel="noopener" onclick="event.stopPropagation()">Релиз ↗</a>
+            <span class="cl-chev">▸</span>
+          </div>
+        </summary>
+        <div class="cl-body">
+          <div class="cl-group" data-cl-type="chg">
+            <span class="cl-tag chg">Изменено</span>
+            <ul class="cl-list">
+              <li>Полный ребрендинг <b>Zombie Extraction → GTarkov</b> (папка режима <code>gamemodes/gtarkov/</code> в нижнем регистре для Android/GDroid и Linux).</li>
+              <li>Обновлены логотипы и баннеры меню.</li>
+              <li>Вшиты процедурные 3D-модели лута, коробок и патронов с <code>576</code> парами <code>.vmt</code>/<code>.vtf</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
     </div>
   </section>
   <div id="gt-custom-sections"></div>
@@ -3640,6 +3999,47 @@ try { if (localStorage.getItem('gtarkov_winter') !== '0') document.documentEleme
   });
 
   startSnow();
+})();
+</script>
+
+
+<script>
+// === GTARKOV CHANGELOG FILTER ===
+(function() {
+  const btns = document.querySelectorAll('[data-cl-filter]');
+  const entries = document.querySelectorAll('.cl-entry');
+  if (!btns.length) return;
+  btns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const f = btn.getAttribute('data-cl-filter');
+      btns.forEach(b => b.classList.toggle('active', b === btn));
+      entries.forEach(entry => {
+        const groups = entry.querySelectorAll('.cl-group');
+        const body = entry.querySelector('.cl-body');
+        let visible = 0;
+        groups.forEach(g => {
+          const t = g.getAttribute('data-cl-type');
+          const show = (f === 'all') || (t === f);
+          g.hidden = !show;
+          if (show) visible++;
+        });
+        let empty = body.querySelector('.cl-empty');
+        if (visible === 0) {
+          if (!empty) {
+            empty = document.createElement('div');
+            empty.className = 'cl-empty';
+            empty.textContent = 'Нет записей этой категории в данной версии.';
+            body.appendChild(empty);
+          }
+          entry.style.opacity = '0.55';
+        } else {
+          if (empty) empty.remove();
+          entry.style.opacity = '';
+          if (f !== 'all') entry.open = true;
+        }
+      });
+    });
+  });
 })();
 </script>
 
