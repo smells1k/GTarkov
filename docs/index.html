@@ -2740,7 +2740,7 @@ document.documentElement.classList.add('winter-on');
               <li><b>Отключено Q-меню</b> (Sandbox SpawnMenu) в <code>cl_init.lua</code>: блок <code>SpawnMenuEnabled</code>, <code>SpawnMenuOpen</code>, <code>OnSpawnMenuOpen</code> и бинда <code>+menu</code> для всех, включая админа и singleplayer.</li>
               <li><b>Зимний ивент 2026–2027 на сайте</b>: заснеженный ночной порт с параллаксом, ламповые гирлянды, 3-слойный снег, иней, матовые карточки и кнопка <code>❄ ЗИМА / НОЧЬ</code>.</li>
               <li>Обновлены <code>README.md</code>, блок <code>About</code> со ссылкой на сайт, секция 3D-иконок и сохранён 6-й скриншот из админки.</li>
-              <li><b>Обновление сайта</b>: добавлены мини-плеер <b>Geneburn OST</b> (11 превью по 26с), живые счётчики GitHub, матрица совместимости паков и поддержка <b>видео через #admin</b> (YouTube/RuTube/Vimeo/MP4); убрана кнопка переключения зимней темы.</li>
+              <li><b>Обновление сайта</b>: добавлен мини-плеер <b>Geneburn OST</b> через <b>YouTube-плейлист</b> (<code>For GTarkov</code>, 11 треков, <b>0 локальных аудиофайлов</b> на сайте), живые счётчики GitHub, матрица совместимости паков и поддержка <b>видео через #admin</b> (YouTube/RuTube/Vimeo/MP4); убрана кнопка переключения зимней темы.</li>
             </ul>
           </div>
           <div class="cl-group" data-cl-type="fix">
@@ -4579,34 +4579,31 @@ document.documentElement.classList.add('winter-on');
 </script>
 
 
-<div id="gt-ost-player" class="collapsed" aria-label="Мини-плеер Geneburn OST">
-  <div class="ost-head" id="ost-head" title="Развернуть / свернуть плеер Geneburn OST">
+<div id="gt-ost-player" class="collapsed" aria-label="OST Geneburn — YouTube">
+  <div class="ost-head" id="ost-head" title="Развернуть / свернуть OST Geneburn (YouTube)">
     <span class="ost-head-lbl">
       <span class="ost-eq" aria-hidden="true"><i></i><i></i><i></i></span>
       <span>OST • Geneburn</span>
     </span>
-    <button type="button" class="ost-min-btn" id="ost-min-btn" aria-label="Свернуть плеер">▲</button>
+    <button type="button" class="ost-min-btn" id="ost-min-btn" aria-label="Развернуть плеер">▲</button>
   </div>
   <div class="ost-body">
-    <div class="ost-track" id="ost-track-name">Desolated</div>
-    <div class="ost-sub" id="ost-track-sub">Geneburn • 1 / 11</div>
-    <div class="ost-progress" id="ost-progress" title="Перемотать"><div class="ost-progress-fill" id="ost-progress-fill"></div></div>
-    <div class="ost-controls">
-      <div class="ost-btns">
-        <button type="button" class="ost-btn" id="ost-prev" title="Предыдущий трек">⏮</button>
-        <button type="button" class="ost-btn play" id="ost-play" title="Играть / пауза">▶</button>
-        <button type="button" class="ost-btn" id="ost-next" title="Следующий трек">⏭</button>
-      </div>
-      <div class="ost-vol">
-        <button type="button" class="ost-min-btn" id="ost-mute" title="Без звука">🔊</button>
-        <input type="range" id="ost-vol" min="0" max="1" step="0.02" value="0.32" aria-label="Громкость">
-      </div>
+    <div class="ost-track" id="ost-track-title">For GTarkov • 11 треков</div>
+    <div class="ost-sub" id="ost-track-sub">YouTube плейлист • Geneburn</div>
+    <div id="ost-embed-slot" style="margin-top:8px;">
+      <button type="button" class="ost-btn play" id="ost-load-btn" style="width:100%;height:32px;letter-spacing:0.06em;">▶ ОТКРЫТЬ ПЛЕЕР (YOUTUBE)</button>
     </div>
-    <div class="ost-hint">Превью 26с • Полные 11 треков в GTarkov.zip</div>
+    <div class="ost-controls" style="margin-top:8px;grid-template-columns:36px 1fr 36px;">
+      <button type="button" class="ost-btn" id="ost-prev-btn" title="Предыдущий трек">◀◀</button>
+      <select id="ost-track-sel" aria-label="Выбор трека" style="height:30px;background:#0b1015;border:1px solid rgba(138,182,212,0.3);color:#ddeaf6;font-family:var(--mono,monospace);font-size:11px;padding:0 6px;outline:none;cursor:pointer;"></select>
+      <button type="button" class="ost-btn" id="ost-next-btn" title="Следующий трек">▶▶</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:8px;">
+      <a class="ost-btn" style="flex:1;width:auto;text-decoration:none;font-size:10.5px;" href="https://www.youtube.com/playlist?list=PLR8u2dnB7b3Q" target="_blank" rel="noopener">YouTube плейлист ↗</a>
+    </div>
+    <div class="ost-hint">Стрим через YouTube • аудиофайлы не хранятся на сайте</div>
   </div>
-  <audio id="ost-audio" preload="none"></audio>
 </div>
-
 <script>
 // === GTARKOV: LIVE GITHUB STATS (#2) & GENEBURN OST MINI-PLAYER (#1) ===
 (function() {
@@ -4643,114 +4640,80 @@ document.documentElement.classList.add('winter-on');
       }).catch(() => {});
   }
 
-  // 2. Geneburn OST Mini-Player (strictly opt-in: 0 bytes fetched until user clicks Play)
-  const tracks = [
-    { file: 'track1.ogg',  title: 'Desolated' },
-    { file: 'track2.ogg',  title: 'Prepare for Escape' },
-    { file: 'track3.ogg',  title: 'Frontier' },
-    { file: 'track4.ogg',  title: 'Hostile Illusion' },
-    { file: 'track5.ogg',  title: 'Dark Horizon' },
-    { file: 'track6.ogg',  title: 'Betrayal' },
-    { file: 'track7.ogg',  title: 'The Blood We Spill' },
-    { file: 'track8.ogg',  title: 'Denial' },
-    { file: 'track9.ogg',  title: 'Echoes' },
-    { file: 'track10.ogg', title: 'Rules of Engagement' },
-    { file: 'track11.ogg', title: 'Eclipse' }
+  // 2. YouTube Playlist OST Embed (PLR8u2dnB7b3Q — 11 tracks, zero local audio, loads strictly on click)
+  const OST_LIST_ID = 'PLR8u2dnB7b3Q';
+  const OST_TRACKS = [
+    { id: 'CMKuhNXF3ws', title: 'Desolated' },
+    { id: '00xprBmokcI', title: 'Prepare for Escape' },
+    { id: 'rDx7NIbFkiA', title: 'Frontier' },
+    { id: 'otzHeJwV4K4', title: 'Hostile Illusion' },
+    { id: 'xwAheN8OanY', title: 'Dark Horizon' },
+    { id: 'bUJqe8PgAT8', title: 'Betrayal' },
+    { id: 'Wk1mgGI1QHs', title: 'The Blood We Spill' },
+    { id: 'wq9deTUvcy0', title: 'Denial' },
+    { id: 'Jq58rQ5W_Tc', title: 'Echoes' },
+    { id: 'LDQEqhZ0TQc', title: 'Rules of Engagement' },
+    { id: 'UxHruHuWKt4', title: 'Eclipse' }
   ];
   const box = document.getElementById('gt-ost-player');
   const head = document.getElementById('ost-head');
   const minBtn = document.getElementById('ost-min-btn');
-  const audio = document.getElementById('ost-audio');
-  const nameEl = document.getElementById('ost-track-name');
+  const slot = document.getElementById('ost-embed-slot');
+  const sel = document.getElementById('ost-track-sel');
+  const prevBtn = document.getElementById('ost-prev-btn');
+  const nextBtn = document.getElementById('ost-next-btn');
+  const titleEl = document.getElementById('ost-track-title');
   const subEl = document.getElementById('ost-track-sub');
-  const playBtn = document.getElementById('ost-play');
-  const prevBtn = document.getElementById('ost-prev');
-  const nextBtn = document.getElementById('ost-next');
-  const muteBtn = document.getElementById('ost-mute');
-  const volInp = document.getElementById('ost-vol');
-  const prog = document.getElementById('ost-progress');
-  const progFill = document.getElementById('ost-progress-fill');
-  if (!box || !audio) return;
-
-  let idx = 0;
-  let loadedIdx = -1;
-  try {
-    const sv = parseFloat(localStorage.getItem('gtarkov_ost_vol'));
-    if (!Number.isNaN(sv) && sv >= 0 && sv <= 1) volInp.value = String(sv);
-  } catch (_) {}
-  audio.volume = parseFloat(volInp.value || '0.32');
-
-  function updateUI() {
-    const t = tracks[idx];
-    nameEl.textContent = t.title;
-    subEl.textContent = `Geneburn • ${idx + 1} / ${tracks.length}`;
-    const playing = !audio.paused && !audio.ended;
-    box.classList.toggle('playing', playing);
-    playBtn.textContent = playing ? '❚❚' : '▶';
-    minBtn.textContent = box.classList.contains('collapsed') ? '▲' : '—';
+  if (box && head && slot && sel) {
+    let cur = 0;
+    let mounted = false;
+    OST_TRACKS.forEach((t, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = `${String(i + 1).padStart(2, '0')} · ${t.title}`;
+      sel.appendChild(opt);
+    });
+    function syncMin() {
+      if (minBtn) minBtn.textContent = box.classList.contains('collapsed') ? '▲' : '—';
+    }
+    function updateMeta() {
+      const t = OST_TRACKS[cur];
+      sel.value = String(cur);
+      if (titleEl) titleEl.textContent = t.title;
+      if (subEl) subEl.textContent = `Geneburn • ${cur + 1} / ${OST_TRACKS.length} • YouTube`;
+    }
+    function mountPlayer(idx, auto) {
+      cur = (idx + OST_TRACKS.length) % OST_TRACKS.length;
+      updateMeta();
+      mounted = true;
+      box.style.width = '340px';
+      box.classList.remove('collapsed');
+      syncMin();
+      slot.innerHTML = '';
+      const t = OST_TRACKS[cur];
+      const ifr = document.createElement('iframe');
+      ifr.width = '100%';
+      ifr.height = '192';
+      ifr.frameBorder = '0';
+      ifr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      ifr.allowFullscreen = true;
+      ifr.referrerPolicy = 'strict-origin-when-cross-origin';
+      ifr.title = `Geneburn — ${t.title}`;
+      ifr.style.cssText = 'display:block;border:1px solid rgba(138,182,212,0.3);background:#000;';
+      ifr.src = `https://www.youtube-nocookie.com/embed/${t.id}?list=${OST_LIST_ID}&index=${cur + 1}&autoplay=${auto ? 1 : 0}&rel=0&modestbranding=1`;
+      slot.appendChild(ifr);
+    }
+    head.addEventListener('click', () => {
+      box.classList.toggle('collapsed');
+      syncMin();
+    });
+    const loadBtn = document.getElementById('ost-load-btn');
+    if (loadBtn) loadBtn.addEventListener('click', (e) => { e.stopPropagation(); mountPlayer(cur, true); });
+    sel.addEventListener('change', () => mountPlayer(parseInt(sel.value, 10) || 0, true));
+    if (prevBtn) prevBtn.addEventListener('click', () => { if (mounted) mountPlayer(cur - 1, true); else { cur = (cur - 1 + OST_TRACKS.length) % OST_TRACKS.length; updateMeta(); } });
+    if (nextBtn) nextBtn.addEventListener('click', () => { if (mounted) mountPlayer(cur + 1, true); else { cur = (cur + 1) % OST_TRACKS.length; updateMeta(); } });
+    syncMin();
   }
-  function loadTrack(i, autoPlay) {
-    idx = (i + tracks.length) % tracks.length;
-    const t = tracks[idx];
-    audio.src = './audio/' + t.file;
-    loadedIdx = idx;
-    progFill.style.width = '0%';
-    updateUI();
-    if (autoPlay) {
-      audio.play().then(updateUI).catch(() => {
-        subEl.textContent = 'Превью доступно на GitHub Pages';
-        updateUI();
-      });
-    }
-  }
-  head.addEventListener('click', () => {
-    box.classList.toggle('collapsed');
-    updateUI();
-  });
-  playBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (box.classList.contains('collapsed')) box.classList.remove('collapsed');
-    if (loadedIdx !== idx || !audio.getAttribute('src')) {
-      loadTrack(idx, true);
-      return;
-    }
-    if (audio.paused) {
-      audio.play().then(updateUI).catch(() => {
-        subEl.textContent = 'Превью доступно на GitHub Pages';
-        updateUI();
-      });
-    } else {
-      audio.pause();
-      updateUI();
-    }
-  });
-  prevBtn.addEventListener('click', (e) => { e.stopPropagation(); loadTrack(idx - 1, !audio.paused); });
-  nextBtn.addEventListener('click', (e) => { e.stopPropagation(); loadTrack(idx + 1, !audio.paused); });
-  audio.addEventListener('ended', () => loadTrack(idx + 1, true));
-  audio.addEventListener('play', updateUI);
-  audio.addEventListener('pause', updateUI);
-  audio.addEventListener('timeupdate', () => {
-    if (audio.duration > 0) {
-      progFill.style.width = Math.min(100, (audio.currentTime / audio.duration) * 100).toFixed(1) + '%';
-    }
-  });
-  prog.addEventListener('click', (e) => {
-    if (!audio.duration) return;
-    const r = prog.getBoundingClientRect();
-    const p = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-    audio.currentTime = p * audio.duration;
-  });
-  volInp.addEventListener('input', () => {
-    audio.muted = false;
-    audio.volume = parseFloat(volInp.value || '0.32');
-    muteBtn.textContent = audio.volume === 0 ? '🔇' : '🔊';
-    try { localStorage.setItem('gtarkov_ost_vol', String(audio.volume)); } catch (_) {}
-  });
-  muteBtn.addEventListener('click', () => {
-    audio.muted = !audio.muted;
-    muteBtn.textContent = audio.muted ? '🔇' : '🔊';
-  });
-  updateUI();
 })();
 </script>
 
