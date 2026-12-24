@@ -42,7 +42,10 @@ function E.LoadProfile(ply)
         prof = G.MakeStarterProfile()
     end
     E.Profiles[ply] = prof
+    if E.Quests and E.Quests.EnsureProfileFields then E.Quests.EnsureProfileFields(prof) end
     ply:SetNWInt("ZDF_Cash", prof.cash or 0)
+    ply:SetNWInt("ZDF_XP", prof.xp or 0)
+    ply:SetNWInt("ZDF_Level", prof.level or 1)
     return prof
 end
 
@@ -93,6 +96,8 @@ function E.SaveProfile(ply)
     if not out then return false end
     file.Write(playerPath(sid), out)
     ply:SetNWInt("ZDF_Cash", prof.cash or 0)
+    ply:SetNWInt("ZDF_XP", prof.xp or 0)
+    ply:SetNWInt("ZDF_Level", prof.level or 1)
     return true
 end
 

@@ -693,6 +693,10 @@ function G.MakeStarterProfile(cash)
         raids = 0,
         extracted = 0,
         kills = 0,
+        xp = 0,
+        level = 1,
+        traderRep = {},
+        quests = {},
         equip = {
             pistol   = G.NewItem(pistolId, 1, { clipAmmo = pistolClip }),
             melee    = G.NewItem("wep:weapon_crowbar", 1),
@@ -804,6 +808,8 @@ end
 function G.SanitizeProfile(raw)
     if not istable(raw) then return G.MakeStarterProfile() end
     local usedUids = {}
+    local qXp, qLvl, qRep, qTbl = 0, 1, {}, {}
+    if E.Quests and E.Quests.SanitizeData then qXp, qLvl, qRep, qTbl = E.Quests.SanitizeData(raw) end
     local prof = {
         cash      = math.max(0, math.floor(tonumber(raw.cash) or E.CV.startCash:GetInt())),
         hunger    = math.Clamp(tonumber(raw.hunger) or 100, 0, 100),
@@ -812,6 +818,10 @@ function G.SanitizeProfile(raw)
         raids     = math.max(0, math.floor(tonumber(raw.raids) or 0)),
         extracted = math.max(0, math.floor(tonumber(raw.extracted) or 0)),
         kills     = math.max(0, math.floor(tonumber(raw.kills) or 0)),
+        xp        = qXp,
+        level     = qLvl,
+        traderRep = qRep,
+        quests    = qTbl,
         equip     = {},
         ammo      = {},
     }

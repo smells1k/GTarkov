@@ -443,7 +443,32 @@ function A.GetWeaponSlots(cls, itemAtts)
     local out = {}
 
     if btype == "arc9" and ARC9 and istable(ARC9.Attachments) then
-        local function walkSlots(slotList, prefix, depth)
+        local function catOverlap(a, b)
+            local sa = catSet(a)
+            local sb = catSet(b)
+            for k in pairs(sa) do
+                if sb[k] then return true end
+            end
+            return false
+        end
+        local function findDefSub(defList, idx, sl)
+            if not istable(defList) then return nil end
+            local direct = defList[idx]
+            if istable(direct) then
+                if not sl or not sl.Category or not direct.Category or catOverlap(sl.Category, direct.Category) then
+                    return direct
+                end
+            end
+            if sl and sl.Category then
+                for _, cand in ipairs(defList) do
+                    if istable(cand) and cand.Category and catOverlap(sl.Category, cand.Category) then
+                        return cand
+                    end
+                end
+            end
+            return istable(direct) and direct or nil
+        end
+        local function walkSlots(slotList, defList, prefix, depth)
             if depth > 4 or not istable(slotList) then return end
             for i, sl in ipairs(slotList) do
                 if istable(sl) and not sl.Hidden then
@@ -460,7 +485,9 @@ function A.GetWeaponSlots(cls, itemAtts)
                         or string.find(cl, "ammo", 1, true)
                     if not skip then
                         local path = prefix and (prefix .. "." .. i) or tostring(i)
-                        local defId = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil
+                        local defNode = findDefSub(defList, i, sl)
+                        local defId = (defNode and isstring(defNode.Installed) and defNode.Installed ~= "") and defNode.Installed
+                            or ((isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil)
                         local inst = A.GetAtt(itemAtts, path)
                         if inst == false then
                             inst = nil
@@ -484,13 +511,15 @@ function A.GetWeaponSlots(cls, itemAtts)
                             baseType   = "arc9",
                         }
                         if inst and ARC9.Attachments[inst] and istable(ARC9.Attachments[inst].Attachments) then
-                            walkSlots(ARC9.Attachments[inst].Attachments, path, depth + 1)
+                            local subDef = (defNode and istable(defNode.SubAttachments) and #defNode.SubAttachments > 0) and defNode.SubAttachments
+                                or (istable(sl.SubAttachments) and sl.SubAttachments or nil)
+                            walkSlots(ARC9.Attachments[inst].Attachments, subDef, path, depth + 1)
                         end
                     end
                 end
             end
         end
-        walkSlots(sw.Attachments, nil, 0)
+        walkSlots(sw.Attachments, sw.Attachments, nil, 0)
     elseif btype == "mw" and istable(MW_ATTS) then
         for i, grp in ipairs(sw.Customization or {}) do
             if istable(grp) and #grp >= 2 then

@@ -140,6 +140,39 @@ local function isSkippedArcSlot(sl)
         or string.find(cl, "ammo", 1, true)
 end
 
+local function catOverlapArc(a, b)
+    if not a or not b then return false end
+    local sa = {}
+    if istable(a) then for _, v in ipairs(a) do if isstring(v) then sa[string.lower(v)] = true end end
+    elseif isstring(a) then sa[string.lower(a)] = true end
+    if istable(b) then for _, v in ipairs(b) do if isstring(v) and sa[string.lower(v)] then return true end end
+    elseif isstring(b) then if sa[string.lower(b)] then return true end end
+    return false
+end
+
+local function matchDefSubArc(defList, idx, sl)
+    if not istable(defList) then return nil end
+    local d = defList[idx]
+    if istable(d) and (not sl or not sl.Category or not d.Category or catOverlapArc(sl.Category, d.Category)) then
+        return d
+    end
+    if sl and sl.Category then
+        for _, cand in ipairs(defList) do
+            if istable(cand) and cand.Category and catOverlapArc(sl.Category, cand.Category) then
+                return cand
+            end
+        end
+    end
+    return istable(d) and d or nil
+end
+
+local function attFitsArcSlot(attId, sl)
+    if not isstring(attId) or attId == "" or not ARC9 or not istable(ARC9.Attachments) then return false end
+    local at = ARC9.Attachments[attId]
+    if not istable(at) then return false end
+    return catOverlapArc(at.Category, sl and sl.Category)
+end
+
 local function snapshotArcTree(slotList)
     local out = {}
     if not istable(slotList) then return out end
@@ -147,6 +180,7 @@ local function snapshotArcTree(slotList)
         if istable(sl) then
             local node = {
                 Installed = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil,
+                Category = sl.Category,
                 SubAttachments = {},
             }
             if istable(sl.SubAttachments) then
@@ -206,26 +240,29 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
                 if not istable(slotList) then return out end
                 for i, sl in ipairs(slotList) do
                     if istable(sl) then
-                        local defNode = istable(defList) and defList[i] or nil
+                        local defNode = matchDefSubArc(defList, i, sl)
+                        local defCand = (defNode and isstring(defNode.Installed) and defNode.Installed ~= "") and defNode.Installed or nil
+                        if defCand and sl.Category and not attFitsArcSlot(defCand, sl) then defCand = nil end
+                        local slDef = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil
                         local path = prefix and (prefix .. "." .. i) or tostring(i)
                         local isHidden = sl.Hidden and true or false
                         local isSkipped = isSkippedArcSlot(sl)
                         local target = nil
                         if isHidden then
-                            target = (defNode and defNode.Installed) or ((isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil)
+                            target = defCand or slDef
                         elseif isSkipped then
                             -- Для слота магазина ставим реальный вставленный магазин из инвентаря (если есть magAttId);
                             -- иначе сбрасываем магазины/камуфляж/чармы/стикеры на ЗАВОДСКОЙ стандарт (убираем 60-ки и моды из песочницы!)
                             if wantMagAtt ~= "" and E.SlotAcceptsMagAtt and E.SlotAcceptsMagAtt(sl, wantMagAtt) then
                                 target = wantMagAtt
                             elseif defNode ~= nil then
-                                target = defNode.Installed
+                                target = defCand or slDef
                             else
-                                target = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil
+                                target = slDef
                             end
                         else
                             local want = A.GetAtt(itemAtts, path)
-                            local defAtt = defNode and defNode.Installed or nil
+                            local defAtt = defCand or slDef
                             if want == false then
                                 target = sl.Integral and defAtt or nil
                             elseif isstring(want) and want ~= "" and ARC9 and ARC9.Attachments and ARC9.Attachments[want] then
@@ -239,7 +276,9 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
                         if target and depth < 5 then
                             local attTbl = ARC9 and ARC9.Attachments and ARC9.Attachments[target] or nil
                             if attTbl and istable(attTbl.Attachments) and #attTbl.Attachments > 0 then
-                                local subDef = (defNode and defNode.Installed == target and istable(defNode.SubAttachments)) and defNode.SubAttachments or nil
+                                -- Сохраняем совместимые заводские саб-слоты (напр. газблок HK416 при замене ствола 14.5" -> 20"!)
+                                local subDef = (defNode and istable(defNode.SubAttachments) and #defNode.SubAttachments > 0) and defNode.SubAttachments
+                                    or (istable(sl.SubAttachments) and sl.SubAttachments or nil)
                                 node.SubAttachments = buildTree(attTbl.Attachments, subDef, path, depth + 1)
                             end
                         end
@@ -304,10 +343,10 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
         if force then
             for _, delay in ipairs({ 0.30, 1.0, 2.2, 4.0 }) do
                 timer.Simple(delay, function()
-                    if IsValid(wep) and wep._zdfSvSyncSeq == mySeq then
-                        if wep.SendWeapon then pcall(wep.SendWeapon, wep) end
-                        sendAttSyncToClient(nil, wep, itemAtts, "arc9")
-                    end
+                    if not IsValid(wep) or wep._zdfSvSyncSeq ~= mySeq then return end
+                    if IsValid(ply) and E.ReloadGuard and E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == wep then return end
+                    if wep.SendWeapon then pcall(wep.SendWeapon, wep) end
+                    sendAttSyncToClient(nil, wep, itemAtts, "arc9")
                 end)
             end
         end

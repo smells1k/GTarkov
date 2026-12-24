@@ -443,6 +443,7 @@ function E.OpenChestContainer(ply, chest)
         chest._zdfExtGrid = E.GenerateChestGrid(mode, maxTier, ply)
     end
     E.OpenContainer(ply, chest, "КОНТЕЙНЕР С ЛУТОМ", chest._zdfExtGrid)
+    if E.Quests and E.Quests.OnChestOpened then E.Quests.OnChestOpened(ply, chest) end
 end
 
 local walkableCache = { map = nil, origin = nil, pts = nil, wholeMap = false, maxDist = 0 }
@@ -947,9 +948,51 @@ local function spawnSavedPoints()
                 end
             end
         end
+        if E.Quests and E.Quests.SetWalkableCloud then E.Quests.SetWalkableCloud(cloud, base, span, extractPositions) end
         print(string.format("[GTarkov] Заспавнено: выходы=%d, ящики=%d (до %.0f), лут=%d (до %.0f), облако=%d (макс %.0f)",
             #extractPositions, #ents.FindByClass("ent_zd_loot_chest"), maxChestDist, #ents.FindByClass("ent_zdf_world_item"), maxItemDist, cloud and #cloud or 0, maxCloudDist))
     end
+end
+
+local function isRaidHostileEnt(n)
+    if not IsValid(n) or n:IsPlayer() then return false end
+    if n:GetNWBool("ZDF_RaidNPC", false) then return true end
+    if n:IsNPC() or n:IsNextBot() then
+        local cls = string.lower(n:GetClass() or "")
+        if string.find(cls, "zombie", 1, true)
+            or string.find(cls, "headcrab", 1, true)
+            or string.find(cls, "antlion", 1, true)
+            or string.find(cls, "zombine", 1, true)
+            or string.find(cls, "vj_", 1, true)
+            or string.find(cls, "zdf_", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function cleanupRaidZombies()
+    local removed = 0
+    for _, n in ipairs(ents.GetAll()) do
+        if isRaidHostileEnt(n) then
+            n:Remove()
+            removed = removed + 1
+        end
+    end
+    if removed > 0 then
+        print(string.format("[GTarkov] Очищено зомби/NPC после эвакуации: %d", removed))
+    end
+    return removed
+end
+
+E.CleanupRaidZombies = cleanupRaidZombies
+
+function E.ResetRaidTimer(dur)
+    dur = math.max(0, math.floor(tonumber(dur) or 0))
+    raidEndAt = (dur > 0) and (CurTime() + dur) or 0
+    raidWarned = {}
+    SetGlobalFloat("ZDF_RaidEnd", raidEndAt)
+    SetGlobalFloat("ZDF_RaidDuration", dur)
 end
 
 local function returnAllToBunker(reason, instant)
@@ -973,8 +1016,12 @@ local function returnAllToBunker(reason, instant)
         end
         if p._zdfExtracted or E.IsBunkerMap() then E.SaveProfile(p) end
     end
+    -- Сразу чистим зомби и квестовые метки, если эвакуация/возврат запущены
+    cleanupRaidZombies()
+    if E.Quests and E.Quests.ClearAllSpots then E.Quests.ClearAllSpots() end
     local delay = instant and 0.4 or 15.5
     timer.Create("ZDF_Ext_ReturnBunkerTimer", delay, 1, function()
+        cleanupRaidZombies()
         if E.IsMenuHubEnabled() then
             raidReturning = false
             raidEndAt = 0
@@ -1003,8 +1050,11 @@ local function checkRaidFinish()
         end
     end
     if deployed == 0 then return end
-    if active == 0 and E.CV.autoReturn:GetBool() then
-        returnAllToBunker("Вылазка завершена. Возвращаемся в бункер!")
+    if active == 0 then
+        cleanupRaidZombies()
+        if E.CV.autoReturn:GetBool() then
+            returnAllToBunker("Вылазка завершена. Возвращаемся в бункер!")
+        end
     end
 end
 
@@ -1303,6 +1353,7 @@ function E.DeployFromHub(ply)
         SetGlobalFloat("ZDF_RaidDuration", dur > 0 and dur or 0)
     end
     raidReturning = false
+    if E.Quests and E.Quests.OnPlayerDeploy then E.Quests.OnPlayerDeploy(ply) end
     E.SyncPlayer(ply)
     print("[ZDF HUB] DeployFromHub: " .. ply:Nick() .. " @ " .. game.GetMap())
     ply:EmitSound("ambient/machines/thumper_startup1.wav", 65, 110, 0.5)
@@ -1410,6 +1461,7 @@ hook.Add("PlayerDeath", "ZDF_Ext_PlayerDeath", function(ply)
     ply:SetNWFloat("ZDF_ExtProgress", 0)
     if not E.IsSafeHub(ply) and not ply._zdfExtracted then
         ply._zdfDiedInRaid = true
+        if E.Quests and E.Quests.OnPlayerDeath then E.Quests.OnPlayerDeath(ply) end
         applyDeathRules(ply)
         timer.Simple(1.0, checkRaidFinish)
     elseif E.IsBunkerMap() and not ply._zdfExtracted then
@@ -1481,10 +1533,12 @@ hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
             prof.kills = (prof.kills or 0) + 1
             local st = ensureRaidStats(ply, prof)
             st.kills = (st.kills or 0) + 1
-            if npc.LastHitGroup and npc:LastHitGroup() == HITGROUP_HEAD then
+            local isHs = npc.LastHitGroup and npc:LastHitGroup() == HITGROUP_HEAD or false
+            if isHs then
                 st.headshots = (st.headshots or 0) + 1
             end
             ply:SetNWInt("ZDF_Cash", prof.cash)
+            if E.Quests and E.Quests.OnNPCKilled then E.Quests.OnNPCKilled(ply, cls, isHs) end
         end
     end
     -- Лут-сумки с зомби
@@ -1616,6 +1670,7 @@ timer.Create("ZDF_Ext_RaidTick", 0.25, 0, function()
                             if E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, p, prof) end
                         end
                     end
+                    if E.Quests and E.Quests.OnExtract then E.Quests.OnExtract(p, isRunThrough) end
                     E.SaveProfile(p)
                     E.Notify(p, (isRunThrough and "ПРОБЕЖКА: хабар сохранён (+" or "ЭВАКУАЦИЯ УСПЕШНА! Хабар сохранён (+") .. E.FormatMoney(bonus) .. ").")
                     local firItems = collectFoundInRaidItems(prof, st)
@@ -1639,9 +1694,15 @@ timer.Create("ZDF_Ext_RaidTick", 0.25, 0, function()
         end
     end
 
-    -- Фоновый спавн зомби
+    -- Фоновый спавн зомби (не спавним, пока возвращаемся в хаб или в рейде никого нет!)
+    local hasActiveRaider = false
+    for _, p in ipairs(player.GetHumans()) do
+        if IsValid(p) and p:Alive() and not p._zdfExtracted and p._zdfInHub == false then
+            hasActiveRaider = true; break
+        end
+    end
     local dens = E.CV.enemyDensity:GetFloat()
-    if dens > 0 and now >= nextZombieSpawn then
+    if hasActiveRaider and not raidReturning and dens > 0 and now >= nextZombieSpawn then
         nextZombieSpawn = now + math.max(1.2, 4.5 / dens)
         local cap = math.min(34, math.floor(10 + 10 * dens))
         if countHostiles() < cap then

@@ -198,10 +198,16 @@ hook.Add("PlayerBindPress", "ZDF_Ext_OverrideSlots", function(ply, bind, pressed
             local def = E.GetWeaponDef and E.GetWeaponDef(cls) or nil
             if def and not def.isGrenade and def.tierKey ~= "melee" and def.tierKey ~= "utility" and def.tierKey ~= "nade" then
                 local now = CurTime()
-                if (now - (E._lastReloadTap or 0)) <= 0.28 then
-                    -- Двойной R+R: быстрая перезарядка со сбросом старого магазина на землю (EFT-стиль)
+                local isRel = (aw.GetReloading and aw:GetReloading())
+                    or (aw.GetReloadFinishTime and (aw:GetReloadFinishTime() or 0) > now)
+                if isRel or now < (E._reloadSentCooldown or 0) then
+                    return true
+                end
+                if (now - (E._lastReloadTap or 0)) <= 0.22 then
+                    -- Двойной R+R: быстрая перезарядка со сбросом старого магазина на землю (связано с анимацией!)
                     timer.Remove("ZDF_Ext_PendingReload")
                     E._lastReloadTap = 0
+                    E._reloadSentCooldown = now + 0.35
                     net.Start("ZDF_Ext_MagReload")
                         net.WriteBool(true)
                     net.SendToServer()
@@ -209,12 +215,13 @@ hook.Add("PlayerBindPress", "ZDF_Ext_OverrideSlots", function(ply, bind, pressed
                     -- Одиночный R: тактическая перезарядка, старый магазин убираем в разгрузку/карманы/рюкзак
                     E._lastReloadTap = now
                     local reqCls = cls
-                    timer.Create("ZDF_Ext_PendingReload", 0.22, 1, function()
+                    timer.Create("ZDF_Ext_PendingReload", 0.23, 1, function()
                         E._lastReloadTap = 0
                         local lp = LocalPlayer()
                         if not IsValid(lp) or not lp:Alive() then return end
                         local curWep = lp:GetActiveWeapon()
                         if not IsValid(curWep) or curWep:GetClass() ~= reqCls then return end
+                        E._reloadSentCooldown = CurTime() + 0.30
                         net.Start("ZDF_Ext_MagReload")
                             net.WriteBool(false)
                         net.SendToServer()
@@ -271,13 +278,35 @@ net.Receive("ZDF_Ext_FastReloadFX", function()
     -- 1) Для ARC9: НЕ перебиваем родной перевод анимации под магазин через голый PlayAnimation("reload_fast")!
     -- Сервер уже запустил wep:Reload() с точным *_fast для ЭТОГО магазина либо с ReloadTime * 0.72.
     if wep.ARC9 then
-        if not arc9ServerScaled then
-            timer.Simple(0.03, function()
-                if not IsValid(wep) then return end
-                local vm = (wep.GetVM and wep:GetVM()) or nil
-                if IsValid(vm) then vm:SetPlaybackRate(math.max(vm:GetPlaybackRate(), speedMul)) end
+        -- Синхронизируем ускоренную/быструю анимацию сброса магазина на клиенте (1-в-1 с сервером!)
+        local origSel = wep.Hook_SelectReloadAnimation
+        local usedFast = false
+        if origSel == nil or not wep._zdfFastSelActive then
+            wep._zdfFastSelActive = true
+            wep.Hook_SelectReloadAnimation = function(self, anim, ...)
+                local baseAnim = isfunction(origSel) and (origSel(self, anim, ...) or anim) or anim
+                local tr = (self.TranslateAnimation and baseAnim) and self:TranslateAnimation(baseAnim) or baseAnim
+                if isstring(tr) and tr:find("^reload") and not tr:find("fast") and self.HasAnimation then
+                    local cand = tr .. "_fast"
+                    if self:HasAnimation(cand) then
+                        usedFast = true
+                        return cand
+                    end
+                end
+                return baseAnim
+            end
+            timer.Simple(0.55, function()
+                if IsValid(wep) and wep._zdfFastSelActive then
+                    wep.Hook_SelectReloadAnimation = origSel
+                    wep._zdfFastSelActive = nil
+                end
             end)
         end
+        timer.Simple(0.04, function()
+            if not IsValid(wep) or usedFast then return end
+            local vm = (wep.GetVM and wep:GetVM()) or nil
+            if IsValid(vm) then vm:SetPlaybackRate(math.max(vm:GetPlaybackRate(), speedMul)) end
+        end)
         return
     end
 
@@ -318,6 +347,7 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
     local ply = LocalPlayer()
     if not IsValid(ply) then return end
     if ply:GetNWBool("ZDF_InHub", false) then return end
+    if E.CV and E.CV.cleanHud and E.CV.cleanHud:GetBool() then return end
     local sw, sh = ScrW(), ScrH()
     local st = E.ClientState
     local inBunker = GetGlobalBool("ZDF_InBunkerMap", E.IsBunkerMap())
@@ -952,5 +982,17 @@ hook.Add("PreDrawHalos", "ZDF_Ext_ThermalHalo", function()
     end
     if #targets > 0 then
         halo.Add(targets, Color(255, 240, 200), 2, 2, 2, true, false)
+    end
+end)
+
+-- Не даём ARC9 / MW Base запускать собственную перезарядку / сброс магазина в обход ZDF_Ext_MagReload
+hook.Add("CreateMove", "ZDF_Ext_SuppressRawReload", function(cmd)
+    local lp = LocalPlayer()
+    if not IsValid(lp) or not lp:Alive() then return end
+    local aw = lp:GetActiveWeapon()
+    if not IsValid(aw) then return end
+    local def = E.GetWeaponDef and E.GetWeaponDef(aw:GetClass()) or nil
+    if def and not def.isGrenade and def.tierKey ~= "melee" and def.tierKey ~= "utility" and def.tierKey ~= "nade" then
+        cmd:RemoveKey(IN_RELOAD)
     end
 end)

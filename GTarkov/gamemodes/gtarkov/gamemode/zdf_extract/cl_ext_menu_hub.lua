@@ -715,6 +715,7 @@ local function createBottomBar()
         b._iconOnly = opts.iconOnly or false
         b._drawLeftSep = opts.drawLeftSep or false
         b._drawRightSep = opts.drawRightSep or false
+        b._showQuestBadge = opts.showQuestBadge or false
         b._wasHov = false
         if opts.tooltip then b:SetTooltip(opts.tooltip) end
 
@@ -817,6 +818,17 @@ local function createBottomBar()
                 end
                 draw.SimpleText(s._label, font, x0, math.floor(bh * 0.5), tc, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
             end
+            if s._showQuestBadge and E.QuestsUI and E.QuestsUI.GetBadgeInfo then
+                local av, rd = E.QuestsUI.GetBadgeInfo()
+                if rd > 0 or av > 0 then
+                    local bCol = rd > 0 and Color(238, 194, 88) or Color(122, 206, 132)
+                    surface.SetDrawColor(bCol)
+                    local cntTxt = tostring(rd > 0 and rd or av)
+                    local bW = (#cntTxt >= 2) and 19 or 14
+                    surface.DrawRect(bw - bW - 3, 4, bW, 13)
+                    draw.SimpleText(cntTxt, "ZDFHub.Micro", bw - bW * 0.5 - 3, 10, Color(12, 14, 12), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                end
+            end
         end
 
         b.DoClick = function()
@@ -884,6 +896,19 @@ local function createBottomBar()
             elseif E.OpenInventory then E.OpenInventory("gear") end
         end,
         { padX = 22, drawLeftSep = true }
+    )
+    mkBarTab(rightBtns, "tasks", "ЗАДАЧИ",
+        { ti = "tab_tasks", tiOn = "tab_tasks_on", fb = "traders", sz = 18, gap = 8 },
+        function()
+            if not isInvVisible() then return false end
+            return (E.GetActiveInvTab and E.GetActiveInvTab() or "") == "tasks"
+        end,
+        function()
+            triggerTransition()
+            if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("tasks")
+            elseif E.OpenInventory then E.OpenInventory("tasks") end
+        end,
+        { padX = 20, drawLeftSep = true, showQuestBadge = true }
     )
     mkBarTab(rightBtns, "trader", "ТОРГОВЦЫ",
         { fb = "traders", sz = 18, gap = 8 },

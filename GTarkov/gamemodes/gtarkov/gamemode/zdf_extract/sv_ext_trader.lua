@@ -700,8 +700,12 @@ local function executeBuy(ply, offer, targetName, gx, gy, rot, tp, isFlea)
             E.Notify(ply, "Для бартера не хватает: " .. table.concat(missing, ", "), "err")
             return
         end
-    elseif (prof.cash or 0) < offer.price then
-        E.Notify(ply, "Недостаточно денег! Нужно " .. E.FormatMoney(offer.price), "err")
+    end
+    local effPrice = offer.price
+    local repDisc = (not isFlea and not isBarter and E.Quests and E.Quests.GetRepDiscount) and E.Quests.GetRepDiscount(prof) or 0
+    if repDisc > 0 and effPrice > 0 then effPrice = math.max(1, math.floor(effPrice * (1 - repDisc))) end
+    if not isBarter and (prof.cash or 0) < effPrice then
+        E.Notify(ply, "Недостаточно денег! Нужно " .. E.FormatMoney(effPrice), "err")
         return
     end
     local extra = nil
@@ -816,11 +820,12 @@ local function executeBuy(ply, offer, targetName, gx, gy, rot, tp, isFlea)
         E.PlayUISound("trader_buy", ply)
         E.Notify(ply, "Бартер завершён: " .. offer.name)
     else
-        prof.cash = prof.cash - offer.price
+        prof.cash = prof.cash - effPrice
         E.SaveProfile(ply)
         E.PlayUISound("trader_buy", ply)
         local prefix = isFlea and "Куплено на барахолке: " or "Куплено: "
-        E.Notify(ply, prefix .. offer.name .. " (-" .. E.FormatMoney(offer.price) .. ")")
+        local discTag = (repDisc > 0) and string.format(" (скидка реп. -%d%%)", math.Round(repDisc * 100)) or ""
+        E.Notify(ply, prefix .. offer.name .. " (-" .. E.FormatMoney(effPrice) .. ")" .. discTag)
     end
     E.SyncPlayer(ply)
 end

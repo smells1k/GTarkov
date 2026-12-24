@@ -653,11 +653,23 @@ local function handleRealReload(ply, dropOld)
         local ejected = G.NewItem(oldMagId, 1, ejExtra)
         if ejected then
             if dropOld then
-                local fwd = ply:GetAimVector()
-                local right = ply:GetRight()
-                E.SpawnWorldItem(ply:GetShootPos() + fwd * 22 + right * 6 - Vector(0, 0, 12), fwd * 35 + right * 45 + Vector(0, 0, -55), ejected)
-                if E.PlayUISound then E.PlayUISound("mag_drop", ply) end
-                ply:EmitSound("physics/metal/weapon_impact_soft1.wav", 68, 128, 0.85)
+                -- Синхронизируем физический сброс магазина с моментом анимации R×2 (~0.38с после старта вытаскивания)!
+                local dropPly = ply
+                local fallbackPos = ply:GetShootPos() + ply:GetAimVector() * 20 - Vector(0, 0, 12)
+                local fallbackVel = ply:GetAimVector() * 35 + ply:GetRight() * 45 + Vector(0, 0, -55)
+                local dropItem = ejected
+                timer.Simple(0.38, function()
+                    local sp, vel = fallbackPos, fallbackVel
+                    if IsValid(dropPly) and dropPly:Alive() then
+                        local fwd = dropPly:GetAimVector()
+                        local right = dropPly:GetRight()
+                        sp = dropPly:GetShootPos() + fwd * 22 + right * 6 - Vector(0, 0, 12)
+                        vel = fwd * 35 + right * 45 + Vector(0, 0, -55)
+                        if E.PlayUISound then E.PlayUISound("mag_drop", dropPly) end
+                        dropPly:EmitSound("physics/metal/weapon_impact_soft1.wav", 68, 128, 0.85)
+                    end
+                    E.SpawnWorldItem(sp, vel, dropItem)
+                end)
                 E.Notify(ply, string.format("Быстрый сброс магазина (%d/%d) — R×2!", oldMagRounds, oldCap))
             else
                 local placed = G.AddItem(bestGrid, ejected)
@@ -704,66 +716,73 @@ local function handleRealReload(ply, dropOld)
     wep._zdfSpawnClipLock = nil
     wep._zdfSpawnClipWant = nil
     wep:SetClip1(chambered)
-    local arc9ServerScaled = false
-    if dropOld and wep.ARC9 then
-        -- Для ARC9 (в т.ч. EFT): запускаем РОДНОЙ Reload() с сохранением перевода анимации под конкретный магазин
-        -- (если для ЭТОГО магазина есть *_fast — берём его; иначе ускоряем родной ReloadTime на ~1.39× на сервере и клиенте!)
-        local origGPV = wep.GetProcessedValue
-        local origSel = wep.Hook_SelectReloadAnimation
-        local usedFastAnim = false
-        if origGPV then
-            wep.GetProcessedValue = function(self, val, ...)
-                local r = origGPV(self, val, ...)
-                if val == "ReloadTime" and not usedFastAnim and isnumber(r) then
-                    return r * 0.72
-                end
-                return r
-            end
-        end
-        wep.Hook_SelectReloadAnimation = function(self, anim, ...)
-            local baseAnim = isfunction(origSel) and (origSel(self, anim, ...) or anim) or anim
-            local tr = (self.TranslateAnimation and baseAnim) and self:TranslateAnimation(baseAnim) or baseAnim
-            if isstring(tr) and tr:find("^reload") and not tr:find("fast") and self.HasAnimation then
-                local cand = tr .. "_fast"
-                if self:HasAnimation(cand) then
-                    usedFastAnim = true
-                    return cand
-                end
-            end
-            return baseAnim
-        end
-        pcall(wep.Reload, wep)
-        if origGPV then wep.GetProcessedValue = origGPV end
-        wep.Hook_SelectReloadAnimation = origSel
-        arc9ServerScaled = true
-    else
-        wep:Reload()
-        if dropOld and wep.GetNextPrimaryFire then
-            local rem = wep:GetNextPrimaryFire() - CurTime()
-            if rem > 0.45 and rem < 8 then
-                wep:SetNextPrimaryFire(CurTime() + rem * 0.72)
-            end
-        end
-    end
-    if dropOld then
-        net.Start("ZDF_Ext_FastReloadFX")
-            net.WriteUInt(wep:EntIndex(), 16)
-            net.WriteFloat(1.38)
-            net.WriteBool(chambered <= 0)
-            net.WriteBool(arc9ServerScaled)
-        net.Send(ply)
-    end
-    local guardLen = dropOld and 1.95 or 3.4
-    if wep.ARC9 and wep.GetReloadFinishTime then
-        local rft = wep:GetReloadFinishTime() - CurTime()
-        if rft > 0.4 and rft < 8 then guardLen = math.max(guardLen, rft + 0.5) end
-    end
+    local guardLen = dropOld and 2.15 or 3.6
     E.ReloadGuard[ply] = {
         wep = wep, cls = cls, aid = aid,
         startClip = chambered, startedAt = CurTime(),
         targetClip = targetTotal, endsAt = CurTime() + guardLen,
         eqSlot = eqSlot, forceTarget = needForceTarget,
+        dropOld = dropOld,
     }
+    -- Пауза 0.06с (0.12с если менялся 3D-магазин): клиент гарантированно успеет получить новый Ammo1/Clip1
+    -- и НЕ оборвёт анимацию перезарядки ARC9 HK416!
+    local animDelay = switchedMagAtt and 0.12 or 0.06
+    timer.Simple(animDelay, function()
+        if not IsValid(ply) or not ply:Alive() or not IsValid(wep) or ply:GetActiveWeapon() ~= wep then return end
+        local arc9ServerScaled = false
+        if dropOld and wep.ARC9 then
+            local origGPV = wep.GetProcessedValue
+            local origSel = wep.Hook_SelectReloadAnimation
+            local usedFastAnim = false
+            if origGPV then
+                wep.GetProcessedValue = function(self, val, ...)
+                    local r = origGPV(self, val, ...)
+                    if val == "ReloadTime" and not usedFastAnim and isnumber(r) then
+                        return r * 0.72
+                    end
+                    return r
+                end
+            end
+            wep.Hook_SelectReloadAnimation = function(self, anim, ...)
+                local baseAnim = isfunction(origSel) and (origSel(self, anim, ...) or anim) or anim
+                local tr = (self.TranslateAnimation and baseAnim) and self:TranslateAnimation(baseAnim) or baseAnim
+                if isstring(tr) and tr:find("^reload") and not tr:find("fast") and self.HasAnimation then
+                    local cand = tr .. "_fast"
+                    if self:HasAnimation(cand) then
+                        usedFastAnim = true
+                        return cand
+                    end
+                end
+                return baseAnim
+            end
+            pcall(wep.Reload, wep)
+            if origGPV then wep.GetProcessedValue = origGPV end
+            wep.Hook_SelectReloadAnimation = origSel
+            arc9ServerScaled = true
+        else
+            pcall(wep.Reload, wep)
+            if dropOld and wep.GetNextPrimaryFire then
+                local rem = wep:GetNextPrimaryFire() - CurTime()
+                if rem > 0.45 and rem < 8 then
+                    wep:SetNextPrimaryFire(CurTime() + rem * 0.72)
+                end
+            end
+        end
+        if wep.ARC9 and wep.GetReloadFinishTime and E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == wep then
+            local rft = wep:GetReloadFinishTime() - CurTime()
+            if rft > 0.4 and rft < 8 then
+                E.ReloadGuard[ply].endsAt = math.max(E.ReloadGuard[ply].endsAt, CurTime() + rft + 0.5)
+            end
+        end
+        if dropOld then
+            net.Start("ZDF_Ext_FastReloadFX")
+                net.WriteUInt(wep:EntIndex(), 16)
+                net.WriteFloat(1.38)
+                net.WriteBool(chambered <= 0)
+                net.WriteBool(arc9ServerScaled)
+            net.Send(ply)
+        end
+    end)
 
     if E.IsSafeHub(ply) then E.SaveProfile(ply) end
     E.SyncPlayer(ply)

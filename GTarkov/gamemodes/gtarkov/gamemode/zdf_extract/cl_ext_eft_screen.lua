@@ -403,7 +403,7 @@ local lastPaintMs = 0
 local paintMsAvg = 0
 
 -- Кэш фонового блюра (по умолчанию живой фон — мир не застывает за инвентарём!)
-local cvLiveBlur = CreateClientConVar("zdf_ti_live_blur", "1", true, false, "Живой размытый фон за инвентарём (1=живой, 0=статичный снимок)")
+local cvLiveBlur = CreateClientConVar("zdf_ti_live_blur", "0", true, false, "Живой размытый фон за инвентарём (1=живой, 0=статичный снимок — быстрее!)")
 local blurRT = nil
 local blurMat = nil
 local blurDirty = true
@@ -615,12 +615,16 @@ local function BakeSingleModel(entry)
         return
     end
 
-    -- Живая 3D-сборка ARC9 EFT со всеми установленными обвесами и состоянием магазина!
+    -- Живая 3D-сборка ARC9 EFT или MW Base (mg_*) со всеми установленными обвесами и состоянием магазина!
     local liveAsm = nil
-    if entry.liveArc9 and E.LiveIcons and E.LiveIcons.PrepareArc9Assembly then
+    if entry.liveArc9 and E.LiveIcons then
         local cls = E.WeaponClassOf and E.WeaponClassOf(entry.itemId) or def.cls
         local baseAng = isRot and Angle(90, 0, 0) or Angle(0, 0, 0)
-        liveAsm = E.LiveIcons.PrepareArc9Assembly(cls, entry.item, bakeEnt, Vector(0, 0, 0), baseAng, def.model)
+        if entry.liveBase == "mw" and E.LiveIcons.PrepareMwAssembly then
+            liveAsm = E.LiveIcons.PrepareMwAssembly(cls, entry.item, bakeEnt, Vector(0, 0, 0), baseAng, def.model)
+        elseif E.LiveIcons.PrepareArc9Assembly then
+            liveAsm = E.LiveIcons.PrepareArc9Assembly(cls, entry.item, bakeEnt, Vector(0, 0, 0), baseAng, def.model)
+        end
         if not liveAsm then
             -- Откат на обычную одиночную модель, если сборка не удалась
             if not def.model or def.model == "" then rtMatCache[key] = false; return end
@@ -889,7 +893,7 @@ local function BakeSingleModel(entry)
         if liveAsm then
             -- Чистый левый профиль Vector(0, 1, 0.02): дуло всегда смотрит влево, как у всех MW/EFT иконок!
             -- Точная 6-итерационная пиксельная доводка дальности (по умолчанию 92% по ширине, 88% по высоте).
-            local bestDir = isRot and Vector(0, 1, 0.02) or ((sx >= sy * 0.9) and Vector(0, 1, 0.02) or Vector(-1, 0, 0.02))
+            local bestDir = Vector(0, 1, 0.02)
             local rad = math.max(rSize:Length() * 0.5, 14.0)
             local pDist = math.Clamp(rad * 2.2, 85.0, 220.0)
             local targetW = (E.LiveIcons and E.LiveIcons.GetFill and E.LiveIcons.GetFill()) or 0.92
@@ -898,6 +902,11 @@ local function BakeSingleModel(entry)
                 targetW, targetH = targetH, targetW
             end
             dir, right, up, center, projW, projH, frontDepth = computeViewForDir(bestDir)
+            -- Если сборщик дал реальное направление дула (MW Base), гарантируем что дуло смотрит ВЛЕВО!
+            if liveAsm.muzzleDir and liveAsm.muzzleDir:Dot(right) > 0.1 then
+                bestDir = Vector(-bestDir.x, -bestDir.y, bestDir.z)
+                dir, right, up, center, projW, projH, frontDepth = computeViewForDir(bestDir)
+            end
             local curCtr = center
             local curDist = pDist
             local curPos = curCtr + dir * curDist
@@ -1027,7 +1036,15 @@ local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip,
     if not def then return end
     if clip and (y + h <= Y(clip[2]) or y >= Y(clip[4])) then return end
     local isRot = (rot and def.w ~= def.h) and true or false
-    local useLive = (E.LiveIcons and E.LiveIcons.ShouldLive and E.LiveIcons.ShouldLive(itemId, def, item, isTraderCard)) and true or false
+    local liveBase = nil
+    local li = E.LiveIcons
+    if li and li.GetLiveBase then
+        local lb = li.GetLiveBase(itemId, def)
+        if lb and (not isTraderCard or (li.HasCustomState and li.HasCustomState(item)) or (li.GetMode and li.GetMode() >= 2)) then
+            liveBase = lb
+        end
+    end
+    local useLive = (liveBase ~= nil)
     if not useLive then
         local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
         if mat then
@@ -1036,12 +1053,12 @@ local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip,
         end
         if not def.model or def.model == "" then return end
     end
-    local key = useLive and E.LiveIcons.BuildKey(itemId, item, isRot) or (tostring(itemId or def.id or def.attId or def.model) .. (isRot and ":R" or ":N"))
+    local key = useLive and E.LiveIcons.BuildKey(itemId, item, isRot, def) or (tostring(itemId or def.id or def.attId or def.model) .. (isRot and ":R" or ":N"))
     local cached = rtMatCache[key]
     if cached == nil then
         if not rtPendingMap[key] then
             rtPendingMap[key] = true
-            rtBakeQueue[#rtBakeQueue + 1] = { key = key, itemId = itemId, def = def, isRot = isRot, item = item, liveArc9 = useLive }
+            rtBakeQueue[#rtBakeQueue + 1] = { key = key, itemId = itemId, def = def, isRot = isRot, item = item, liveArc9 = useLive, liveBase = liveBase }
         end
         -- Пока живая 3D-иконка запекается в очереди (1 кадр), временно показываем штатную PNG, чтобы ячейка не мигала пустой!
         if useLive then
@@ -1367,7 +1384,7 @@ local function SwitchTab(newTab)
     if (newTab == "trader" or newTab == "flea" or newTab == "sell") and not (st and st.inBunker) then
         newTab = "gear"
     end
-    if newTab ~= "gear" and newTab ~= "health" and newTab ~= "trader" and newTab ~= "flea" and newTab ~= "sell" then
+    if newTab ~= "gear" and newTab ~= "health" and newTab ~= "tasks" and newTab ~= "trader" and newTab ~= "flea" and newTab ~= "sell" then
         newTab = "gear"
     end
     ctxMenu = nil
@@ -2069,6 +2086,49 @@ local function DrawSingleCtx(opts, x, y, hoverIdx)
 end
 
 -- Отрисовка предмета в сетке 1-в-1 как в tarkov_inventory
+local IC = {
+    shadow   = Color(0, 0, 0, 225),
+    title    = Color(220, 220, 214, 255),
+    dim      = Color(220, 220, 214, 75),
+    magPrev  = Color(196, 206, 198),
+    magBad   = Color(235, 85, 85),
+    magOk    = Color(138, 226, 152),
+    magMid   = Color(242, 202, 102),
+    magBg    = Color(14, 16, 15, 220),
+    ammoDef  = Color(226, 226, 210),
+    ammoOne  = Color(242, 188, 92),
+    ammoNone = Color(235, 100, 92),
+    caseCnt  = Color(152, 214, 248),
+    medOk    = Color(148, 224, 156),
+    medMid   = Color(242, 198, 92),
+    medBad   = Color(235, 92, 86),
+    stackAmt = Color(245, 226, 138),
+    armOk    = Color(195, 218, 232),
+    armBad   = Color(232, 96, 86),
+    sellTxt  = Color(255, 232, 132),
+    gradU    = Material("vgui/gradient-u"),
+}
+
+local function FastText(txt, font, x, y, col, ax, ay)
+    draw.SimpleText(txt, font, x + 1, y + 1, IC.shadow, ax, ay)
+    draw.SimpleText(txt, font, x, y, col, ax, ay)
+end
+
+local modsCountCache = setmetatable({}, { __mode = "k" })
+local compatResultCache = setmetatable({}, { __mode = "k" })
+local compatCacheTime = 0
+
+local function GetCachedModsCount(it)
+    if not istable(it.atts) or not A or not A.CalcModsValue then return 0 end
+    local now = RealTime()
+    local c = modsCountCache[it]
+    if c and c.attsRef == it.atts and (now - c.t) < 0.5 then return c.n end
+    local _, mc = A.CalcModsValue(E.WeaponClassOf(it.id), it.atts)
+    local n = mc or 0
+    modsCountCache[it] = { attsRef = it.atts, n = n, t = now }
+    return n
+end
+
 local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
     local d = E.GetDef and E.GetDef(it.id) or nil
     if not d then return end
@@ -2087,9 +2147,13 @@ local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
     local mat = nil
     DrawItemVisual(screen, it.id, d, ix + S(3), iy + S(4), bw - S(6), bh - S(8), it.rot and true or false, alpha, clip, it, false)
 
-    -- Подсветка совместимости (оружие ↔ магазин ↔ патроны ↔ обвесы/плиты)
+    -- Подсветка совместимости (O(1) кэш на текущий наведённый/перетаскиваемый предмет!)
     if activeCompat and not draggingThis and it.uid ~= activeCompatSrc then
-        local cKind = activeCompat(it)
+        local cKind = compatResultCache[it]
+        if cKind == nil then
+            cKind = activeCompat(it) or false
+            compatResultCache[it] = cKind
+        end
         if cKind and COMPAT_PALETTE[cKind] then
             local cp = COMPAT_PALETTE[cKind]
             surface.SetDrawColor(cp.bg)
@@ -2097,79 +2161,67 @@ local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
             surface.SetDrawColor(cp.line)
             surface.DrawOutlinedRect(ix + 1, iy + 1, bw - 2, bh - 2)
             if bw >= S(36) and bh >= S(28) then
-                draw.SimpleTextOutlined(cp.tag, "ZDFTI.Item", ix + S(4), iy + S(2), cp.badge,
-                    TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, 1, Color(0, 0, 0, 235))
+                FastText(cp.tag, "ZDFTI.Item", ix + S(4), iy + S(2), cp.badge, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
             end
         end
     end
 
-    -- Название предмета справа сверху (классический EFT!)
+    -- Название предмета справа сверху (быстрый 2-проходный рендер с тенью)
     local topTxt = FitText(ShortItemName(d), "ZDFTI.Item", bw - S(8))
-    draw.SimpleTextOutlined(topTxt, "ZDFTI.Item", ix + bw - S(4), iy + S(2), Color(220, 220, 214, alpha),
-        TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP, 1, Color(0, 0, 0, 210))
+    FastText(topTxt, "ZDFTI.Item", ix + bw - S(4), iy + S(2), draggingThis and IC.dim or IC.title,
+        TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
 
     -- Правый нижний угол: стаки / заряд / патроны / кол-во вещей внутри
     local amt = math.floor(tonumber(it.amt) or 1)
     if d.cat == "mag" then
         local maxA = math.max(1, tonumber(it.magCap) or tonumber(d.magCap or d.capacity) or 15)
         if it.isPreview or it.magAmmo == nil then
-            draw.SimpleTextOutlined("×" .. maxA, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(4), Color(196, 206, 198),
-                TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+            FastText("×" .. maxA, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(4), IC.magPrev, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
         else
             local curA = math.floor(tonumber(it.magAmmo) or 0)
             local frac = math.Clamp(curA / maxA, 0, 1)
-            local mc = curA <= 0 and Color(235, 85, 85) or (frac >= 0.8 and Color(138, 226, 152) or Color(242, 202, 102))
-            surface.SetDrawColor(14, 16, 15, 220)
+            local mc = curA <= 0 and IC.magBad or (frac >= 0.8 and IC.magOk or IC.magMid)
+            surface.SetDrawColor(IC.magBg)
             surface.DrawRect(ix + S(3), iy + bh - S(5), bw - S(6), S(3))
             surface.SetDrawColor(mc)
             surface.DrawRect(ix + S(3), iy + bh - S(5), math.floor((bw - S(6)) * frac), S(3))
-            draw.SimpleTextOutlined(string.format("%d/%d", curA, maxA), "ZDFTI.Item", ix + bw - S(4), iy + bh - S(7), mc,
-                TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+            FastText(curA .. "/" .. maxA, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(7), mc, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
         end
     elseif d.cat == "weapon" and not d.isGrenade and d.tierKey ~= "melee" and d.tierKey ~= "utility" then
         local ammoCur = math.floor(tonumber(it.clipAmmo) or 0)
         if it.magRemoved then
             local t = (ammoCur > 0) and "+1" or "Б/М"
-            draw.SimpleTextOutlined(t, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), (ammoCur > 0) and Color(242, 188, 92) or Color(235, 100, 92),
-                TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+            FastText(t, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), (ammoCur > 0) and IC.ammoOne or IC.ammoNone,
+                TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
         elseif ammoCur > 0 then
-            local t = d.isTube and tostring(ammoCur) or (tostring(ammoCur - 1) .. "+1")
-            draw.SimpleTextOutlined(t, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), Color(226, 226, 210),
-                TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+            local t = d.isTube and tostring(ammoCur) or ((ammoCur - 1) .. "+1")
+            FastText(t, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), IC.ammoDef, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
         end
-        if istable(it.atts) and A and A.CalcModsValue then
-            local _, mc = A.CalcModsValue(E.WeaponClassOf(it.id), it.atts)
-            if mc and mc > 0 then
-                draw.SimpleTextOutlined("MOD×" .. mc, "ZDFTI.Item", ix + S(4), iy + bh - S(3), COL.gold,
-                    TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
-            end
+        local mc = GetCachedModsCount(it)
+        if mc > 0 then
+            FastText("MOD×" .. mc, "ZDFTI.Item", ix + S(4), iy + bh - S(3), COL.gold, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
         end
     elseif d.cat == "case" and it.inner then
         local ic = it.inner.items and #it.inner.items or 0
         local cap = (it.inner.w or 3) * (it.inner.h or 3)
-        draw.SimpleTextOutlined(ic .. "/" .. cap, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), Color(152, 214, 248),
-            TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+        FastText(ic .. "/" .. cap, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), IC.caseCnt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
     elseif (d.cat == "backpack" or d.cat == "rig" or d.cat == "pouch") and it.inner and istable(it.inner.items) and #it.inner.items > 0 then
-        draw.SimpleTextOutlined(#it.inner.items .. " шт.", "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), Color(152, 214, 248),
-            TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+        FastText(#it.inner.items .. " шт.", "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), IC.caseCnt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
     elseif d.medMax and d.medMax > 1 then
         local curR = math.ceil(tonumber(it.medRes) or d.medMax)
-        local rc = curR >= d.medMax * 0.5 and Color(148, 224, 156) or (curR >= d.medMax * 0.25 and Color(242, 198, 92) or Color(235, 92, 86))
-        draw.SimpleTextOutlined(curR .. "/" .. d.medMax, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), rc,
-            TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+        local rc = curR >= d.medMax * 0.5 and IC.medOk or (curR >= d.medMax * 0.25 and IC.medMid or IC.medBad)
+        FastText(curR .. "/" .. d.medMax, "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), rc, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
     elseif amt > 1 then
-        draw.SimpleTextOutlined(tostring(amt), "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), Color(245, 226, 138),
-            TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+        FastText(tostring(amt), "ZDFTI.Item", ix + bw - S(4), iy + bh - S(3), IC.stackAmt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
     end
 
     -- Левый нижний угол: прочность / класс брони
     if d.cat == "armor" or d.slot == "helmet" then
-        local maxA, cls = d.armor or 0, 2
-        if E.GetEffectiveArmorStats then maxA, cls = E.GetEffectiveArmorStats(it) end
+        local maxA = d.armor or 0
+        if E.GetEffectiveArmorStats then maxA = E.GetEffectiveArmorStats(it) end
         local curA = math.Round(maxA * ((it.dur or 100) / 100))
-        local ac = (it.dur or 100) < 35 and Color(232, 96, 86) or Color(195, 218, 232)
-        draw.SimpleTextOutlined(string.format("%d/%d", curA, maxA), "ZDFTI.Item", ix + S(4), iy + bh - S(3), ac,
-            TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 225))
+        FastText(curA .. "/" .. maxA, "ZDFTI.Item", ix + S(4), iy + bh - S(3), (it.dur or 100) < 35 and IC.armBad or IC.armOk,
+            TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
     end
 
     -- Подсветка выбранного на продажу предмета на вкладке «ПРОДАЖА»
@@ -2179,9 +2231,8 @@ local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
         surface.SetDrawColor(248, 206, 98, 240)
         surface.DrawOutlinedRect(ix + 1, iy + 1, bw - 2, bh - 2)
         if bw >= S(38) and bh >= S(26) then
-            local sv = sellSelected[it.uid].val or 0
-            draw.SimpleTextOutlined("+$" .. sv, "ZDFTI.Item", ix + S(4), iy + S(2), Color(255, 232, 132),
-                TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, 1, Color(0, 0, 0, 240))
+            FastText("+$" .. (sellSelected[it.uid].val or 0), "ZDFTI.Item", ix + S(4), iy + S(2), IC.sellTxt,
+                TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
         end
     end
 
@@ -2272,6 +2323,7 @@ local function GetTabsDef()
         { id = "gear", name = "СНАРЯЖЕНИЕ", icon = MAT.TabGear, iconOn = MAT.TabGearOn },
     }
     list[#list + 1] = { id = "health", name = "ЗДОРОВЬЕ", icon = MAT.TabHp, iconOn = MAT.TabHpOn }
+    list[#list + 1] = { id = "tasks",  name = "ЗАДАЧИ",   icon = MAT.TabSk, iconOn = MAT.TabSkOn }
     if st and st.inBunker then
         list[#list + 1] = { id = "trader", name = "ТОРГОВЕЦ",   icon = MAT.TabSk, iconOn = MAT.TabSkOn }
         list[#list + 1] = { id = "flea",   name = "БАРАХОЛКА", icon = MAT.TabSk, iconOn = MAT.TabSkOn }
@@ -2283,7 +2335,7 @@ end
 local function DrawTabs(active, mx, my)
     hitTabRects = {}
     local tabs = GetTabsDef()
-    local pitch = (#tabs >= 5) and 150 or TAB_PITCH
+    local pitch = (#tabs >= 6) and 144 or ((#tabs >= 5) and 152 or TAB_PITCH)
     for i, t in ipairs(tabs) do
         local tx = X(12 + (i - 1) * pitch)
         local ty = Y(TAB_Y)
@@ -2304,6 +2356,17 @@ local function DrawTabs(active, mx, my)
         if ic then Icon(ic, tx + S(10), ty + (th - S(18)) / 2, S(18), S(18), on and color_white or Color(220, 222, 218)) end
         draw.SimpleText(t.name, "ZDFTI.Tab", tx + (ic and S(34) or tw / 2), ty + th / 2, on and COL.tabOnText or COL.tabText,
             ic and TEXT_ALIGN_LEFT or TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        if t.id == "tasks" and E.QuestsUI and E.QuestsUI.GetBadgeInfo then
+            local av, rd = E.QuestsUI.GetBadgeInfo()
+            if rd > 0 or av > 0 then
+                local bCol = rd > 0 and Color(238, 194, 88) or Color(122, 206, 132)
+                local cntTxt = tostring(rd > 0 and rd or av)
+                local bW = S((#cntTxt >= 2) and 20 or 14)
+                surface.SetDrawColor(bCol)
+                surface.DrawRect(tx + tw - bW - S(4), ty + S(4), bW, S(14))
+                draw.SimpleText(cntTxt, "ZDFTI.Small", tx + tw - bW * 0.5 - S(4), ty + S(11), Color(12, 14, 12), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+        end
     end
 end
 
@@ -2411,7 +2474,11 @@ local function DrawStats(prof)
     Icon(MAT.Energy, X(426), y - S(15), S(21), S(30), eng < 25 and Color(224, 72, 64) or COL.energy)
     draw.SimpleText(tostring(eng), "ZDFTI.Big", X(454), y, eng < 25 and Color(224, 72, 64) or COL.energy, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
-    -- Баланс справа
+    -- Уровень ЧВК и баланс справа
+    if E.Quests and prof then
+        local lvlNow = E.Quests.GetLevelFromXP(prof.xp or 0)
+        draw.SimpleText("УР. " .. lvlNow .. " ЧВК", "ZDFTI.Small", X(28), Y(858), COL.gold, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
     draw.SimpleText(E.FormatMoney((prof and prof.cash) or 0), "ZDFTI.Mid", X(606), Y(858), COL.gold, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 end
 
@@ -4188,10 +4255,13 @@ end
 
 local function SetActiveCompat(srcItem)
     local srcKey = srcItem and (srcItem.uid or srcItem.id) or nil
-    if srcKey ~= activeCompatUid then
+    local now = RealTime()
+    if srcKey ~= activeCompatUid or (srcKey and (now - compatCacheTime) > 0.8) then
         activeCompatUid = srcKey
         activeCompatSrc = srcKey
         activeCompat = srcItem and BuildCompatMatcher(srcItem) or nil
+        compatResultCache = setmetatable({}, { __mode = "k" })
+        compatCacheTime = now
     end
 end
 
@@ -4305,9 +4375,12 @@ function PANEL:Paint(w, h)
 
     -- Верхний градиентный бар + вкладки + БАЛАНС + BACK
     local by0, by1 = math.Round(Y(0)), math.Round(Y(42))
-    for yy = by0, by1 do
-        surface.SetDrawColor(0, 0, 0, math.Round(80 + 100 * (yy - by0) / math.max(1, by1 - by0)))
-        surface.DrawRect(0, yy, w, 1)
+    surface.SetDrawColor(0, 0, 0, 120)
+    surface.DrawRect(0, by0, w, by1 - by0 + 1)
+    if IC.gradU and not IC.gradU:IsError() then
+        surface.SetMaterial(IC.gradU)
+        surface.SetDrawColor(0, 0, 0, 95)
+        surface.DrawTexturedRect(0, by0, w, by1 - by0 + 1)
     end
     if (activeTab == "trader" or activeTab == "flea" or activeTab == "sell") and not (E.ClientState and E.ClientState.inBunker) then
         activeTab = "gear"
@@ -4346,6 +4419,9 @@ function PANEL:Paint(w, h)
         DR.DrawRightColumn(prof, mx, my)
         DR.DrawScrollbar(X(1899), Y(DR.RIGHT_CLIP[2] + 34), S(DR.RIGHT_CLIP[4] - DR.RIGHT_CLIP[2] - 40), rightScroll, rightScrollMax)
         DR.DrawQuickBar(prof)
+    elseif activeTab == "tasks" then
+        if E.QuestsUI and E.QuestsUI.DrawTab then E.QuestsUI.DrawTab(prof, mx, my, X, Y, S) end
+        return
     elseif activeTab == "health" then
         DR.DrawHealthTab(prof, mx, my)
         DR.DrawRightColumn(prof, mx, my)
@@ -4519,6 +4595,9 @@ end
 
 function PANEL:OnMouseWheeled(delta)
     local mx, my = gui.MousePos()
+    if activeTab == "tasks" and E.QuestsUI and E.QuestsUI.OnMouseWheeled then
+        return E.QuestsUI.OnMouseWheeled(delta, mx, my)
+    end
     if activeTab == "trader" or activeTab == "flea" then
         if InClip(LEFT_CLIP, mx, my) then
             leftScroll = math.Clamp(leftScroll - delta * S(84), 0, leftScrollMax)
@@ -4587,11 +4666,15 @@ function PANEL:OnMousePressed(mc)
         for _, t in ipairs(hitTabRects) do
             if InRect(t, mx, my) then
                 if E.PlayUISound then E.PlayUISound("ui_tab") end
-                if t.id == "gear" or t.id == "health" or t.id == "trader" or t.id == "flea" or t.id == "sell" then
+                if t.id == "gear" or t.id == "health" or t.id == "tasks" or t.id == "trader" or t.id == "flea" or t.id == "sell" then
                     SwitchTab(t.id)
                 end
                 return
             end
+        end
+        if activeTab == "tasks" then
+            if E.QuestsUI and E.QuestsUI.OnMousePressed then E.QuestsUI.OnMousePressed(mx, my) end
+            return
         end
         -- Кнопки вкладки «ТОРГОВЕЦ» / «БАРАХОЛКА»
         if activeTab == "trader" or activeTab == "flea" then
@@ -5125,7 +5208,7 @@ end
 
 function E.OpenOrSwitchInventory(mode)
     if IsValid(E.InvFrame) then E.InvFrame:Close() end
-    local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health") and mode or "gear"
+    local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health" or mode == "tasks") and mode or "gear"
     if IsValid(screen) then
         if activeTab ~= targetTab then
             if E.PlayUISound then E.PlayUISound("ui_tab") end
@@ -5139,9 +5222,9 @@ end
 
 function E.OpenInventory(mode)
     if IsValid(E.InvFrame) then E.InvFrame:Close() end
-    local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health") and mode or "gear"
+    local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health" or mode == "tasks") and mode or "gear"
     if IsValid(screen) then
-        if (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health") and activeTab ~= targetTab then
+        if (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health" or mode == "tasks") and activeTab ~= targetTab then
             SwitchTab(targetTab)
             if E.RaiseHubBottomBar then E.RaiseHubBottomBar() end
             return
