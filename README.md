@@ -21,7 +21,8 @@
 <p align="center">
   <strong>🌐 Сайт проекта: <a href="https://smells1k.github.io/GTarkov/">https://smells1k.github.io/GTarkov/</a></strong> ·
   <a href="https://github.com/smells1k/GTarkov/releases/latest">Скачать GTarkov.zip (v2.2.0)</a> ·
-  <a href="https://smells1k.github.io/GTarkov/#screens">Скриншоты</a>
+  <a href="https://smells1k.github.io/GTarkov/#screens">Скриншоты</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 # GTarkov
