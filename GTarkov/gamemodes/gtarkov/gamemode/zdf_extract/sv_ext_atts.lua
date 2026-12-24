@@ -236,7 +236,7 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
                         end
 
                         local node = { Installed = target, SubAttachments = {} }
-                        if target and depth < 3 then
+                        if target and depth < 5 then
                             local attTbl = ARC9 and ARC9.Attachments and ARC9.Attachments[target] or nil
                             if attTbl and istable(attTbl.Attachments) and #attTbl.Attachments > 0 then
                                 local subDef = (defNode and defNode.Installed == target and istable(defNode.SubAttachments)) and defNode.SubAttachments or nil
@@ -291,11 +291,14 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
         local mySeq = wep._zdfSvSyncSeq
         timer.Simple(0.12, function()
             if not IsValid(wep) or wep._zdfSvSyncSeq ~= mySeq then return end
-            if savedClip ~= nil and wep.SetClip1 then
+            if E.ReloadGuard and E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == wep then return end
+            local authClip = tonumber(item.clipAmmo)
+            local baseClip = (authClip ~= nil) and math.floor(authClip) or savedClip
+            if baseClip ~= nil and wep.SetClip1 then
                 local wMax = (wep.GetMaxClip1 and wep:GetMaxClip1()) or 0
                 local maxAllow = math.max(wMax, tonumber(item.magCap) or 0) + 1
-                local c = item.magRemoved and math.Clamp(savedClip, 0, 1) or ((maxAllow > 2) and math.min(savedClip, maxAllow) or savedClip)
-                wep:SetClip1(c)
+                local c = item.magRemoved and math.Clamp(baseClip, 0, 1) or ((maxAllow > 2) and math.min(baseClip, maxAllow) or baseClip)
+                if wep:Clip1() ~= c then wep:SetClip1(c) end
             end
         end)
         if force then
@@ -367,8 +370,12 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
         sendAttSyncToClient(nil, wep, itemAtts, "mw")
         timer.Simple(0.12, function()
             if not IsValid(wep) then return end
-            if savedClip ~= nil and wep.SetClip1 then
-                wep:SetClip1(item.magRemoved and 0 or savedClip)
+            if E.ReloadGuard and E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == wep then return end
+            local authClip = tonumber(item.clipAmmo)
+            local baseClip = (authClip ~= nil) and math.floor(authClip) or savedClip
+            if baseClip ~= nil and wep.SetClip1 then
+                local c = item.magRemoved and math.Clamp(baseClip, 0, 1) or baseClip
+                if wep:Clip1() ~= c then wep:SetClip1(c) end
             end
         end)
     end

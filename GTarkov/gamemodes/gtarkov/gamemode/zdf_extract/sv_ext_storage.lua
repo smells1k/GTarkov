@@ -58,7 +58,14 @@ function E.SaveProfile(ply)
     if not sid then return false end
     local prof = E.Profiles[ply]
     if not prof then return false end
-    if E.TM and E.TM.PullSurvivalFromTH then E.TM.PullSurvivalFromTH(ply, prof) end
+    local inSafe = E.IsSafeHub and E.IsSafeHub(ply) or false
+    -- В безопасном хабе/бункере источником истины является регенерируемый prof.hunger/prof.water (а не тик траты TarkovHealth!)
+    if not inSafe and E.TM and E.TM.PullSurvivalFromTH then E.TM.PullSurvivalFromTH(ply, prof) end
+    -- Фиксируем актуальное состояние HP, конечностей и таймеров эффектов при сохранении в хабе/бункере или после эвакуации
+    -- (в хабе не перезаписываем сохранённый thState, пока ApplyHealthState ещё не восстановил его после захода!)
+    if E.TM and E.TM.CaptureHealthState and ply:Alive() and ((inSafe and (ply._zdfThEffectsRestored or not prof.thState)) or ply._zdfExtracted) then
+        pcall(E.TM.CaptureHealthState, ply, prof)
+    end
     -- Сохраняем ВСЕ текущие патроны игрока (включая кастомные калибры CS:S, M9K:R, ARC9, MW, TacRP)
     if ply:Alive() then
         if E.CaptureWeaponClips then E.CaptureWeaponClips(ply) end
@@ -139,14 +146,16 @@ function ZDF.Economy.AddCash(ply, delta)
 end
 
 hook.Add("PlayerDisconnected", "ZDF_Ext_SaveOnLeave", function(ply)
-    if E.IsBunkerMap() or ply._zdfExtracted then
+    if (E.IsSafeHub and E.IsSafeHub(ply)) or E.IsBunkerMap() or ply._zdfExtracted then
         E.SaveProfile(ply)
     end
     E.Profiles[ply] = nil
 end)
 
 hook.Add("ShutDown", "ZDF_Ext_SaveOnShutdown", function()
-    if E.IsBunkerMap() then
-        for _, p in ipairs(player.GetAll()) do E.SaveProfile(p) end
+    for _, p in ipairs(player.GetAll()) do
+        if IsValid(p) and ((E.IsSafeHub and E.IsSafeHub(p)) or E.IsBunkerMap() or p._zdfExtracted) then
+            E.SaveProfile(p)
+        end
     end
 end)

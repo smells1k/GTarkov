@@ -67,9 +67,51 @@ local function makeNetPayload(ply)
     }
 end
 
+local function isBindableQuickDef(d)
+    return d ~= nil and (d.cat == "med" or d.cat == "food" or d.cat == "ammo" or d.isGrenade)
+end
+
+local function findQuickItem(prof, uid)
+    if not prof or not isstring(uid) or uid == "" then return nil, nil end
+    for _, gName in ipairs({ "pockets", "rig" }) do
+        local g = G.GetContainer(prof, gName)
+        if g and g.items then
+            for _, it in ipairs(g.items) do
+                if it.uid == uid then
+                    local d = E.GetDef(it.id)
+                    if isBindableQuickDef(d) then return it, gName, d end
+                    return nil, nil, nil
+                end
+            end
+        end
+    end
+    return nil, nil, nil
+end
+
+function E.PruneHotbar(prof)
+    if not prof then return end
+    if not istable(prof.hotbar) then prof.hotbar = {}; return end
+    local seen = {}
+    for i = 1, 4 do
+        local key = tostring(i)
+        local u = prof.hotbar[key]
+        if not isstring(u) or u == "" or seen[u] then
+            prof.hotbar[key] = nil
+        else
+            local found = findQuickItem(prof, u)
+            if not found then
+                prof.hotbar[key] = nil
+            else
+                seen[u] = true
+            end
+        end
+    end
+end
+
 function E.SyncPlayer(ply)
     if not IsValid(ply) or not ply:IsPlayer() then return end
     if ply:Alive() and E.CaptureWeaponClips then E.CaptureWeaponClips(ply) end
+    if E.Profiles[ply] then E.PruneHotbar(E.Profiles[ply]) end
     local payload = makeNetPayload(ply)
     if not payload then return end
     local prof = payload.prof
@@ -122,10 +164,16 @@ end
 
 function E.SyncWeapons(ply)
     if not IsValid(ply) or not ply:Alive() then return end
-    if ply._zdfInHub or (E.IsMenuHubEnabled and E.IsMenuHubEnabled() and ply._zdfInHub ~= false) then ply:StripWeapons(); return end
+    if ply._zdfInHub or (E.IsMenuHubEnabled and E.IsMenuHubEnabled() and ply._zdfInHub ~= false) then
+        if not ply.TSU_Using then ply:StripWeapons() end
+        return
+    end
     local prof = E.GetProfile(ply)
     if not prof then return end
     local want = {}
+    if ply.TSU_Using and TarkovSupplies and TarkovSupplies.MED_ANIM_SWEP then
+        want[TarkovSupplies.MED_ANIM_SWEP] = true
+    end
     for _, slotName in ipairs({ "primary1", "primary2", "pistol", "melee" }) do
         local it = prof.equip and prof.equip[slotName]
         if it and E.IsWeaponItem(it.id) then
@@ -180,7 +228,7 @@ function E.SyncWeapons(ply)
                                     local maxA = math.max(mc, tonumber(eqRef.magCap) or 0) + 1
                                     wantClip = eqRef.magRemoved and math.Clamp(wantClip, 0, 1) or math.min(wantClip, maxA)
                                 end
-                                if wRef:Clip1() > wantClip then
+                                if wRef:Clip1() ~= wantClip then
                                     wRef:SetClip1(wantClip)
                                 end
                                 if E.ZeroReserveForWeapon then E.ZeroReserveForWeapon(ply, wRef) end
@@ -581,6 +629,83 @@ local function useItem(ply, fromName, uid, targetPart, reqAmt)
     if d.cat == "mag" then
         if E.StartMagPack then return E.StartMagPack(ply, fromName, uid, nil, nil) end
         return false
+    elseif d.isAmmoBox and d.unpackTo then
+        local rDef = E.GetDef(d.unpackTo)
+        if not rDef then return false end
+        local total = math.max(1, math.floor(tonumber(it.amt) or d.packAmt or 1))
+        local maxS = math.max(1, rDef.maxStack or 60)
+        local sx, sy, sp = it.x or 1, it.y or 1, it.p or 1
+        local unpacked = 0
+        local order = E.IsSafeHub(ply) and { fromName, "rig", "pockets", "backpack", "stash" } or { fromName, "rig", "pockets", "backpack" }
+        local seen = {}
+        local uniqOrder = {}
+        for _, gn in ipairs(order) do
+            if not seen[gn] then seen[gn] = true; uniqOrder[#uniqOrder + 1] = gn end
+        end
+
+        -- 1) Если вся коробка помещается в 1 стак — заменяем её прямо в её же ячейке (работает даже при полном схроне!)
+        if total <= maxS then
+            G.RemoveItem(g, uid)
+            local loose = G.NewItem(d.unpackTo, total)
+            if loose and G.CanPlace(g, sx, sy, 1, 1, nil, sp) then
+                loose.x, loose.y, loose.rot, loose.p = sx, sy, false, g.layoutId and sp or 1
+                g.items[#g.items + 1] = loose
+                unpacked = total
+            elseif loose and G.AddItem(g, loose) then
+                unpacked = total
+            else
+                -- Откат, если вдруг нельзя поместить одиночные патроны
+                it.x, it.y, it.p = sx, sy, sp
+                g.items[#g.items + 1] = it
+                E.Notify(ply, "Нет места для распаковки коробки!", "err")
+                return false
+            end
+        else
+            -- 2) Большая пачка/цинк (> maxStack): сначала стакаем и раскладываем по свободным ячейкам
+            local rem = total
+            for _, gn in ipairs(uniqOrder) do
+                if rem <= 0 then break end
+                local cg = E.GetGridFor(ply, gn)
+                if cg and cg.w > 0 and (not G.GridAllowsItem or G.GridAllowsItem(cg, d.unpackTo)) then
+                    while rem > 0 do
+                        local chunk = math.min(rem, maxS)
+                        local loose = G.NewItem(d.unpackTo, chunk)
+                        if not loose then break end
+                        local startAmt = loose.amt
+                        local ok = G.AddItem(cg, loose)
+                        if ok then
+                            unpacked = unpacked + startAmt
+                            rem = rem - startAmt
+                        elseif loose.amt < startAmt then
+                            local moved = startAmt - loose.amt
+                            unpacked = unpacked + moved
+                            rem = rem - moved
+                            break
+                        else
+                            break
+                        end
+                    end
+                end
+            end
+            if unpacked <= 0 then
+                E.Notify(ply, "Нет свободного места для распаковки патронов!", "err")
+                return false
+            end
+            if rem <= 0 then
+                G.RemoveItem(g, uid)
+            else
+                it.amt = rem
+                -- Если освободилось место и остаток <= maxS, можно оставить остаток в коробке
+            end
+        end
+
+        if E.PlayUISound then E.PlayUISound("ammo_pickup", ply) else ply:EmitSound("items/ammo_pickup.wav", 66, 108, 0.85) end
+        if unpacked < total then
+            E.Notify(ply, string.format("Распаковано: +%d × %s (в коробке осталось %d)", unpacked, rDef.name, total - unpacked))
+        else
+            E.Notify(ply, string.format("Распаковано: +%d × %s", unpacked, rDef.name))
+        end
+        return true
     elseif d.isGrenade and d.cls then
         local wep = ply:Give(d.cls, true)
         if not IsValid(wep) then wep = ply:GetWeapon(d.cls) end
@@ -722,24 +847,19 @@ end
 local function handleQuickUse(ply, idx)
     local prof = E.GetProfile(ply)
     if not prof or not ply:Alive() then return end
-    local cur = 0
-    for _, gName in ipairs({ "pockets", "rig" }) do
-        local g = G.GetContainer(prof, gName)
-        if g and g.items then
-            for _, it in ipairs(g.items) do
-                local d = E.GetDef(it.id)
-                if d and (d.cat == "med" or d.cat == "food" or d.cat == "ammo" or d.isGrenade) then
-                    cur = cur + 1
-                    if cur == idx then
-                        useItem(ply, gName, it.uid)
-                        E.SyncPlayer(ply)
-                        return
-                    end
-                end
-            end
+    idx = math.Clamp(math.floor(tonumber(idx) or 0), 1, 4)
+    E.PruneHotbar(prof)
+    local uid = prof.hotbar and prof.hotbar[tostring(idx)]
+    if isstring(uid) and uid ~= "" then
+        local it, gName = findQuickItem(prof, uid)
+        if it and gName then
+            useItem(ply, gName, it.uid)
+            E.PruneHotbar(prof)
+            E.SyncPlayer(ply)
+            return
         end
     end
-    E.Notify(ply, "Быстрый слот [" .. (idx + 4) .. "] пуст (кладите в карманы или разгрузку).", "err")
+    E.Notify(ply, "Быстрый слот [" .. (idx + 4) .. "] пуст — перетащите предмет из карманов/разгрузки или нажмите ПКМ → Быстрый слот.", "err")
 end
 
 E.InvOpenPlys = E.InvOpenPlys or {}
@@ -783,6 +903,40 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
     elseif act == "quickuse" then
         local idx = net.ReadUInt(4)
         handleQuickUse(ply, idx)
+        return
+    elseif act == "hotbar_set" then
+        local idx = math.Clamp(net.ReadUInt(4), 1, 4)
+        local uid = net.ReadString()
+        local fromName = net.ReadString()
+        if fromName ~= "pockets" and fromName ~= "rig" then
+            local _, realG = findQuickItem(prof, uid)
+            if not realG then
+                E.Notify(ply, "На быстрый доступ можно ставить только предметы из карманов или разгрузки!", "err")
+                return
+            end
+            fromName = realG
+        end
+        local it, foundG, def = findQuickItem(prof, uid)
+        if not it or not foundG or not def then
+            E.Notify(ply, "Этот предмет нельзя назначить на быстрый доступ (нужна медицина, еда, граната или спец. патроны в карманах/разгрузке).", "err")
+            return
+        end
+        if not istable(prof.hotbar) then prof.hotbar = {} end
+        for i = 1, 4 do
+            if prof.hotbar[tostring(i)] == uid then prof.hotbar[tostring(i)] = nil end
+        end
+        prof.hotbar[tostring(idx)] = uid
+        E.PruneHotbar(prof)
+        if E.IsSafeHub(ply) then E.SaveProfile(ply) end
+        E.Notify(ply, string.format("Слот [%d]: %s", idx + 4, def.name or it.id))
+        E.SyncPlayer(ply)
+        return
+    elseif act == "hotbar_clear" then
+        local idx = math.Clamp(net.ReadUInt(4), 1, 4)
+        if istable(prof.hotbar) then prof.hotbar[tostring(idx)] = nil end
+        if E.IsSafeHub(ply) then E.SaveProfile(ply) end
+        E.Notify(ply, string.format("Быстрый слот [%d] очищен.", idx + 4))
+        E.SyncPlayer(ply)
         return
     elseif act == "select_slot" then
         local target = net.ReadString()
@@ -887,18 +1041,72 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
             if not wi.pickup then E.Notify(ply, "Критический перегруз! Выбросьте лишнее.", "err"); E.SyncPlayer(ply); return end
         end
 
-        -- Перетаскивание коробки патронов на магазин (работает И внутри одного контейнера, И между ними!)
+        -- Перетаскивание коробки/патронов на магазин (работает И внутри одного контейнера, И между ними!)
         local moveDef = E.GetDef(it.id)
-        if moveDef and moveDef.cat == "ammo" and not moveDef.isSpeedloader then
+        if moveDef and moveDef.cat == "ammo" and not moveDef.isSpeedloader and tx >= 1 and ty >= 1 then
             for _, other in ipairs(tg.items) do
                 if other.uid ~= uid and E.IsMagItem(other.id) and ((not tg.layoutId) or (other.p or 1) == tp) then
                     local ow, oh = G.GetDims(other)
                     if tx >= other.x and tx < other.x + ow and ty >= other.y and ty < other.y + oh then
+                        if moveDef.isAmmoBox then
+                            E.Notify(ply, "Сначала распакуйте коробку с патронами (ПКМ → Распаковать или двойной клик)!", "err")
+                            E.SyncPlayer(ply)
+                            return
+                        end
                         if E.StartMagPack then E.StartMagPack(ply, toName, other.uid, fromName, it.uid) end
                         return
                     end
                 end
             end
+        end
+
+        -- Авто-помещение при сбросе на закрытый кейс / контейнер (шприц -> кейс инъекторов и т.п.)
+        local autoPlace = (tx == 0 or ty == 0)
+        if not autoPlace and tx >= 1 and ty >= 1 then
+            for _, other in ipairs(tg.items) do
+                if other.uid ~= uid and E.IsOpenableContainer and E.IsOpenableContainer(other.id) and ((not tg.layoutId) or (other.p or 1) == tp) then
+                    local ow, oh = G.GetDims(other)
+                    if tx >= other.x and tx < other.x + ow and ty >= other.y and ty < other.y + oh then
+                        local candCase, _, _, candDepth = G.FindCaseInProfile(prof, other.uid)
+                        if candCase and candCase.inner and not (it.inner and G.HasUidInside and G.HasUidInside(it.inner, other.uid)) then
+                            local sp = E.GetContainerSpec and E.GetContainerSpec(other.id) or nil
+                            local caseBlock = (sp and sp.caseId and E.IsCaseItem and E.IsCaseItem(it.id))
+                            local depthBlock = (E.IsOpenableContainer(it.id) and (candDepth or 1) >= 4)
+                            local okAllow = (not caseBlock) and (not depthBlock) and G.GridAllowsItem(candCase.inner, it.id)
+                            if okAllow then
+                                toName = "case:" .. other.uid
+                                tg = candCase.inner
+                                autoPlace = true
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if autoPlace and fromName ~= toName then
+            local origAmt = math.max(1, math.floor(tonumber(it.amt) or 1))
+            local okAdd, whyAdd = G.AddItem(tg, it)
+            if okAdd then
+                G.RemoveItem(fg, uid)
+                if E.PlayUISound then E.PlayUISound("item_pickup", ply) end
+            elseif (it.amt or 0) < origAmt then
+                E.Notify(ply, "Часть стака сложена в контейнер (остальное не поместилось).")
+            else
+                if whyAdd == "case_deny" and tg.caseId and E.CASES and E.CASES[tg.caseId] then
+                    local c = E.CASES[tg.caseId]
+                    E.Notify(ply, string.format("«%s» принимает %s!", c.name, c.acceptLabel or "только профильные предметы"), "err")
+                else
+                    local cName = (tg.caseId and E.CASES and E.CASES[tg.caseId] and E.CASES[tg.caseId].name) or "контейнер"
+                    E.Notify(ply, string.format("В «%s» нет свободного места!", cName), "err")
+                end
+            end
+            syncContainerChanged(ply, fromName)
+            syncContainerChanged(ply, toName)
+            if E.IsSafeHub(ply) then E.SaveProfile(ply) end
+            E.SyncPlayer(ply)
+            return
         end
 
         -- Если перетащили внутри той же сетки (сначала пытаемся объединить одинаковые стаки!)
@@ -947,6 +1155,17 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
                     G.RemoveItem(fg, uid)
                     it.x, it.y, it.rot, it.p = tx, ty, rot, tg.layoutId and tp or 1
                     tg.items[#tg.items + 1] = it
+                elseif string.StartWith(toName, "case:") then
+                    -- Открытый кейс: если бросили на занятую клетку, аккуратно докладываем в первую свободную (или стакаем)!
+                    local origAmt = math.max(1, math.floor(tonumber(it.amt) or 1))
+                    local okAdd = G.AddItem(tg, it)
+                    if okAdd then
+                        G.RemoveItem(fg, uid)
+                    elseif (it.amt or 0) < origAmt then
+                        E.Notify(ply, "Часть стака сложена в кейс (остальное не поместилось).")
+                    else
+                        E.Notify(ply, "В кейсе нет свободного места!", "err")
+                    end
                 else
                     E.Notify(ply, "Нет места в этих ячейках!", "err")
                 end
@@ -1502,12 +1721,12 @@ hook.Add("SetupMove", "ZDF_Ext_WeightMove", function(ply, mv)
 end)
 
 timer.Create("ZDF_Ext_StaminaHunger", 0.5, 0, function()
-    local inBunker = E.IsSafeHub(ply)
-    local hungerOn = (not inBunker) and E.CV.hungerEnabled:GetBool()
     for _, ply in ipairs(player.GetAll()) do
         if IsValid(ply) and ply:Alive() then
             local prof = E.Profiles[ply]
             if prof then
+                local inSafe = E.IsSafeHub(ply)
+                local hungerOn = (not inSafe) and E.CV.hungerEnabled:GetBool()
                 local wSoft, wMax = getPlayerWeightLimits(ply)
                 local wi = G.WeightInfo(G.CalcProfileWeight(prof), wSoft, wMax)
                 local thSurv = E.TM and E.TM.HasSurvival and E.TM.HasSurvival() or false
@@ -1516,10 +1735,18 @@ timer.Create("ZDF_Ext_StaminaHunger", 0.5, 0, function()
                 if thOn then
                     maxStam = math.Clamp(100 + (ply:GetNW2Float("tm_stam_bonus", 0) or 0), 50, 200)
                 end
-                if inBunker then
+                if inSafe then
                     prof.stamina = maxStam
-                    prof.hunger = 100
-                    prof.water = 100
+                    -- В меню-хабе и безопасном бункере энергия и вода МЕДЛЕННО ВОСПОЛНЯЮТСЯ (как в убежище EFT), а не тратятся!
+                    if ply._zdfSurvRestored or not thSurv then
+                        local curH = math.Clamp(tonumber(prof.hunger) or 100, 0, 100)
+                        local curW = math.Clamp(tonumber(prof.water) or 100, 0, 100)
+                        prof.hunger = math.min(100, curH + 0.06)   -- +0.12/с (+7.2/мин)
+                        prof.water  = math.min(100, curW + 0.075)  -- +0.15/с (+9.0/мин)
+                        if thSurv and TarkovHealth and TarkovHealth.SetSurvival then
+                            TarkovHealth.SetSurvival(ply, prof.hunger, prof.water)
+                        end
+                    end
                 else
                     local speed = ply:GetVelocity():Length2D()
                     local sprinting = ply:KeyDown(IN_SPEED) and speed > 180 and ply:OnGround()

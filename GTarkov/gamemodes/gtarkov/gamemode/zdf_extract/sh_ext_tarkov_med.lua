@@ -544,6 +544,7 @@ if SERVER then
         if TarkovHealth.SetSurvival then
             TarkovHealth.SetSurvival(ply, math.Clamp(tonumber(prof.hunger) or 100, 0, 100), math.Clamp(tonumber(prof.water) or 100, 0, 100))
         end
+        ply._zdfSurvRestored = true
     end
 
     function TM.PullSurvivalFromTH(ply, prof)
@@ -554,7 +555,58 @@ if SERVER then
         if hy then prof.water = math.Clamp(hy, 0, 100) end
     end
 
-    -- Сохранение точного состояния HP, конечностей, кровотечений, переломов, еды и воды из рейда
+    -- Остановка и очистка всех кровотечений (лёгких и тяжёлых) при успешной эвакуации, KIA или входе в безопасный хаб/бункер
+    function TM.ClearBleeds(ply, prof)
+        if not IsValid(ply) and not prof then return end
+        local TH = TM.HasHealth() and TarkovHealth or nil
+        local mask = 0
+        if TH then
+            mask = bit.bor(TH.C_BLEED or 0, TH.C_HEAVYBLEED or 0)
+        end
+        if mask == 0 then mask = 3 end -- резервная битовая маска (C_BLEED=1 | C_HEAVYBLEED=2)
+        if IsValid(ply) and ply.TH and ply.TH.cond then
+            local st = ply.TH
+            local changed = false
+            for _, p in ipairs(PART_ORDER) do
+                local c = tonumber(st.cond[p]) or 0
+                local nc = bit.band(c, bit.bnot(mask))
+                if nc ~= c then
+                    st.cond[p] = nc
+                    changed = true
+                end
+                if st.bleedNext then
+                    st.bleedNext[p] = nil
+                    st.bleedNext[p .. "_h"] = nil
+                    st.bleedNext[p .. "_l"] = nil
+                end
+            end
+            if st.bleedNext then st.bleedNext = {} end
+            if st.bleedBlack then st.bleedBlack = {} end
+            -- Выход из рейда / хаб: снимаем хирургический штраф макс. ХП конечностей (1/20 -> 1/60), само текущее ХП не лечим!
+            if st.cap then
+                for _, p in ipairs(PART_ORDER) do
+                    if (st.cap[p] or 1) < 1 then
+                        st.cap[p] = 1
+                        changed = true
+                    end
+                end
+            end
+            if changed and TH and TH.Sync then pcall(TH.Sync, ply) end
+        end
+        if prof and prof.thState and prof.thState.cond then
+            for _, p in ipairs(PART_ORDER) do
+                local c = tonumber(prof.thState.cond[p]) or 0
+                prof.thState.cond[p] = bit.band(c, bit.bnot(mask))
+            end
+        end
+        if prof and prof.thState and prof.thState.cap then
+            for _, p in ipairs(PART_ORDER) do
+                prof.thState.cap[p] = 1
+            end
+        end
+    end
+
+    -- Сохранение точного состояния HP, конечностей, кровотечений, переломов, обезбола, контузии, яда, еды и воды
     function TM.CaptureHealthState(ply, prof)
         if not IsValid(ply) or not prof then return end
         prof.hp = math.max(1, math.floor(ply:Health()))
@@ -567,7 +619,14 @@ if SERVER then
         end
         if TM.HasHealth() and ply.TH and ply.TH.hp then
             local src = ply.TH
-            local snap = { hp = {}, max = {}, cap = {}, cond = {} }
+            local now = CurTime()
+            local snap = {
+                hp = {}, max = {}, cap = {}, cond = {},
+                pkLeft = math.max(0, (tonumber(src.pkEnd) or 0) - now),
+                concLeft = math.max(0, (tonumber(src.concEnd) or 0) - now),
+                poisonLeft = math.max(0, (tonumber(src.poisonEnd) or 0) - now),
+                toxin = (src.toxin == true) or nil,
+            }
             for _, p in ipairs(PART_ORDER) do
                 snap.hp[p]   = math.max(0, tonumber(src.hp[p]) or 0)
                 snap.max[p]  = math.max(1, tonumber(src.max and src.max[p]) or 60)
@@ -578,7 +637,7 @@ if SERVER then
         end
     end
 
-    -- Восстановление сохранённого HP/конечностей (ничего не хилит до максимума!)
+    -- Восстановление сохранённого HP/конечностей и активных таймеров эффектов (ничего не хилит и не продлевает эффекты сверх срока!)
     function TM.ApplyHealthState(ply, prof)
         if not IsValid(ply) or not prof then return end
         if TM.HasHealth() and prof.thState and prof.thState.hp then
@@ -588,10 +647,11 @@ if SERVER then
             local st = ply.TH
             if st and st.hp then
                 st.dead = false
+                local inSafeApply = (ply._zdfInHub == true) or (E.IsSafeHub and E.IsSafeHub(ply)) or (E.IsBunkerMap and E.IsBunkerMap()) or false
                 local totCur, totMax = 0, 0
                 for _, p in ipairs(PART_ORDER) do
                     local mx = math.max(1, tonumber(prof.thState.max and prof.thState.max[p]) or (st.max and st.max[p]) or 60)
-                    local cap = math.Clamp(tonumber(prof.thState.cap and prof.thState.cap[p]) or 1, 0.1, 1)
+                    local cap = inSafeApply and 1 or math.Clamp(tonumber(prof.thState.cap and prof.thState.cap[p]) or 1, 0.1, 1)
                     local cur = math.Clamp(tonumber(prof.thState.hp[p]) or mx, 0, mx * cap)
                     st.max[p] = mx
                     if st.cap then st.cap[p] = cap end
@@ -600,10 +660,26 @@ if SERVER then
                     totCur = totCur + cur
                     totMax = totMax + mx
                 end
+                -- Таймеры обезбола/контузии/яда восстанавливаем один раз при заходе на карту/подключении,
+                -- чтобы живой таймер на сервере не сбрасывался обратно вверх при высадке на той же карте.
+                if not ply._zdfThEffectsRestored then
+                    ply._zdfThEffectsRestored = true
+                    local now = CurTime()
+                    local pkL = tonumber(prof.thState.pkLeft) or 0
+                    local concL = tonumber(prof.thState.concLeft) or 0
+                    local poisL = tonumber(prof.thState.poisonLeft) or 0
+                    if pkL > 0.5 then st.pkEnd = math.max(tonumber(st.pkEnd) or 0, now + pkL) end
+                    if concL > 0.5 then st.concEnd = math.max(tonumber(st.concEnd) or 0, now + concL) end
+                    if poisL > 0.5 then st.poisonEnd = math.max(tonumber(st.poisonEnd) or 0, now + poisL) end
+                    if prof.thState.toxin then st.toxin = true end
+                end
                 local mirrorHp = math.max(1, math.Round(totCur))
                 st.mirror = mirrorHp
                 ply:SetMaxHealth(math.max(1, math.Round(totMax)))
                 ply:SetHealth(math.Clamp(mirrorHp, 1, ply:GetMaxHealth()))
+                if ply._zdfInHub == true then
+                    TM.ClearBleeds(ply, prof)
+                end
                 if TarkovHealth.Sync then pcall(TarkovHealth.Sync, ply) end
             end
         elseif prof.hp then
@@ -639,12 +715,19 @@ if SERVER then
                     totCur = totCur + cur
                 end
                 st.mirror = math.max(1, math.Round(totCur))
+                st.pkEnd = 0
+                st.concEnd = 0
+                st.poisonEnd = 0
+                st.toxin = nil
+                st.bleedBlack = {}
+                st.bleedNext = {}
                 ply:SetHealth(math.Clamp(st.mirror, 1, ply:GetMaxHealth()))
                 if TarkovHealth.Sync then pcall(TarkovHealth.Sync, ply) end
             end
         else
             ply:SetHealth(math.max(1, math.Round(ply:GetMaxHealth() * 0.35)))
         end
+        ply._zdfThEffectsRestored = true
         TM.CaptureHealthState(ply, prof)
     end
 
@@ -677,7 +760,27 @@ if SERVER then
             return false, "blocked"
         end
         if targetPart == "" then targetPart = nil end
-        if not TSU.CanUse(ply, m, targetPart) then
+        local inSafeZone = (ply._zdfInHub == true) or (E.IsSafeHub and E.IsSafeHub(ply)) or (E.IsBunkerMap and E.IsBunkerMap()) or false
+        -- В хабе/бункере разрешаем операцию CMS/Surv12 даже на выбитых голове/груди (если tarkov_health_vital_surgery = 0),
+        -- чтобы игрок не застревал с 0/85 «ВЫБИТО» после вылазки. Для рук/ног в ходибельном бункере сохраняем 1P-анимацию.
+        local safeVitalSurgery = false
+        if inSafeZone and m.kind == "surgery" and TM.HasHealth() and ply.TH and ply.TH.hp then
+            local function needsVitalOverride(p)
+                return p and (ply.TH.hp[p] or 0) <= 0 and (TarkovHealth.CanOperate and not TarkovHealth.CanOperate(p))
+            end
+            if targetPart and needsVitalOverride(targetPart) then
+                safeVitalSurgery = true
+            elseif not targetPart then
+                for _, p in ipairs(PART_ORDER) do
+                    if needsVitalOverride(p) then
+                        targetPart = p
+                        safeVitalSurgery = true
+                        break
+                    end
+                end
+            end
+        end
+        if not safeVitalSurgery and not TSU.CanUse(ply, m, targetPart) then
             if E.Notify then
                 if m.kind == "surgery" then
                     E.Notify(ply, "Нет выбитых конечностей для операции!", "err")
@@ -708,10 +811,142 @@ if SERVER then
             end
         end
         local G = E.Grid
-        local allowStash = E.IsBunkerMap and E.IsBunkerMap() or false
+        local inMenuHub = (ply._zdfInHub == true)
+        local allowStash = inMenuHub or (E.IsSafeHub and E.IsSafeHub(ply)) or (E.IsBunkerMap and E.IsBunkerMap()) or false
         local itemId = it.id
         local itemName = d.name
         local stamBonus = d.stam
+
+        -- В полноэкранном меню-хабе (и при операции выбитых головы/груди в безопасном бункере)
+        -- применяем эффект сразу со звуком, списывая заряд и сохраняя состояние в профиль!
+        if (inMenuHub or (safeVitalSurgery and inSafeZone)) and TM.HasHealth() then
+            local TH = TarkovHealth
+            if (not ply.TH or not ply.TH.hp) and TH.Init then pcall(TH.Init, ply, false) end
+            local st = ply.TH
+            if not st or not st.hp then return false, "fallback" end
+            local used = 0
+            local part = targetPart
+            if not part and m.kind ~= "drug" and m.kind ~= "food" and TSU.MedPickPart then
+                part = TSU.MedPickPart(TH, st, m)
+            end
+            local detail = ""
+            if m.kind == "drug" then
+                if m.pain and TH.Painkiller then
+                    TH.Painkiller(ply, m.pain)
+                    detail = string.format(" (+%d с обезбол.)", math.floor(m.pain))
+                end
+                if m.stim and TH.Stim and TH.Stims and TH.Stims[m.stim] then
+                    TH.Stim(ply, m.stim)
+                    if detail == "" then detail = " (эффект активен)" end
+                end
+                if m.cureConcussion and TH.CureConcussion then TH.CureConcussion(ply) end
+                used = 1
+            elseif m.kind == "food" then
+                local ratio = isPool and (useCap / mx) or 1
+                local enAdd = (tonumber(m.energy) or tonumber(d.hunger) or 0) * ratio
+                local hyAdd = (tonumber(m.hydration) or tonumber(d.water) or 0) * ratio
+                if TH.Consume then
+                    TH.Consume(ply, enAdd, hyAdd)
+                elseif TH.SetSurvival then
+                    local en = (TH.GetEnergy and TH.GetEnergy(ply)) or 100
+                    local hy = (TH.GetHydration and TH.GetHydration(ply)) or 100
+                    TH.SetSurvival(ply, en + enAdd, hy + hyAdd)
+                end
+                if TSU.EatEffects then pcall(TSU.EatEffects, ply, m) end
+                used = isPool and useCap or 1
+            elseif m.kind == "medkit" then
+                if not part then return false, "blocked" end
+                local c = (st.cond and st.cond[part]) or 0
+                local function has(flag) return flag and bit.band(c, flag) ~= 0 end
+                if m.heavy and has(TH.C_HEAVYBLEED) and curRes - used > 0 and TH.ClearConditions then
+                    TH.ClearConditions(ply, part, TH.C_HEAVYBLEED)
+                    used = used + math.min(m.heavy, curRes - used)
+                end
+                if m.light and has(TH.C_BLEED) and curRes - used > 0 and TH.ClearConditions then
+                    TH.ClearConditions(ply, part, TH.C_BLEED)
+                    used = used + math.min(m.light, curRes - used)
+                end
+                if m.fracture and has(TH.C_FRACTURE) and curRes - used > 0 and TH.ClearConditions then
+                    TH.ClearConditions(ply, part, TH.C_FRACTURE)
+                    used = used + math.min(m.fracture, curRes - used)
+                end
+                local hp = st.hp[part] or 0
+                if hp > 0 and curRes - used > 0 and TH.HealPart then
+                    local mxP = (st.max[part] or 60) * ((st.cap and st.cap[part]) or 1)
+                    local heal = math.min(m.maxHeal or 9999, mxP - hp, curRes - used)
+                    if heal > 0 then
+                        TH.HealPart(ply, part, heal)
+                        used = used + heal
+                    end
+                end
+            elseif m.kind == "bandage" then
+                if part and TH.ClearConditions and TH.C_BLEED then TH.ClearConditions(ply, part, TH.C_BLEED); used = 1 end
+            elseif m.kind == "tourniquet" then
+                if part and TH.ClearConditions and TH.C_HEAVYBLEED then TH.ClearConditions(ply, part, TH.C_HEAVYBLEED); used = 1 end
+            elseif m.kind == "splint" then
+                if part and TH.ClearConditions and TH.C_FRACTURE then TH.ClearConditions(ply, part, TH.C_FRACTURE); used = 1 end
+            elseif m.kind == "surgery" then
+                if part then
+                    if (st.hp[part] or 0) <= 0 and TH.Repair then
+                        TH.Repair(ply, part, false)
+                        -- В меню/хабе/бункере макс. ХП конечности НЕ урезается — штраф CMS/Surv12 действует только в рейде!
+                        if not inSafeZone and TH.cvSurgeryCap and TH.cvSurgeryCap:GetBool() and m.capMin and m.capMax then
+                            st.cap = st.cap or {}
+                            st.cap[part] = math.max(0.1, (st.cap[part] or 1) * math.Rand(m.capMin, m.capMax))
+                        end
+                    end
+                    if m.fixFracture and TH.ClearConditions and TH.C_FRACTURE then TH.ClearConditions(ply, part, TH.C_FRACTURE) end
+                    used = 1
+                end
+            end
+            if used <= 0.001 then
+                if E.Notify then E.Notify(ply, "Нечего лечить этим предметом.", "err") end
+                return false, "blocked"
+            end
+            if TH.Sync then pcall(TH.Sync, ply) end
+            local pr = E.Profiles and E.Profiles[ply]
+            if pr then
+                local found, fg = findItemDeep(pr, uid, true)
+                if found and fg then
+                    if isPool then
+                        local left = (tonumber(found.medRes) or mx) - used
+                        if left <= 0.5 then
+                            found.amt = math.max(0, (tonumber(found.amt) or 1) - 1)
+                            found.medRes = nil
+                            if found.amt <= 0 then G.RemoveItem(fg, uid) end
+                        else
+                            found.medRes = math.Round(left, 1)
+                        end
+                    else
+                        found.amt = math.max(0, (tonumber(found.amt) or 1) - 1)
+                        if found.amt <= 0 then G.RemoveItem(fg, uid) end
+                    end
+                end
+                if stamBonus and stamBonus > 0 then
+                    local stRatio = (isPool and partialFood and mx > 0) and (used / mx) or 1
+                    pr.stamina = math.min(100, (pr.stamina or 100) + math.Round(stamBonus * stRatio))
+                end
+                ply._zdfThEffectsRestored = true
+                ply._zdfSurvRestored = true
+                TM.CaptureHealthState(ply, pr)
+                if E.SaveProfile then E.SaveProfile(ply) end
+                if E.SyncPlayer then E.SyncPlayer(ply) end
+            end
+            local snd = m.useSound or (m.use and ("tarkov_inventory/use/" .. m.use .. ".ogg")) or nil
+            if snd and file.Exists("sound/" .. snd, "GAME") then
+                ply:EmitSound(snd, 65, 100, 0.85)
+            elseif m.kind == "food" then
+                ply:EmitSound("npc/barnacle/barnacle_crunch2.wav", 60, 105, 0.75)
+            else
+                ply:EmitSound("items/smallmedkit1.wav", 62, 100, 0.85)
+            end
+            local pLabel = (part and PART_RU[part]) and (" → " .. PART_RU[part]) or ""
+            if E.Notify then E.Notify(ply, "Применено: " .. itemName .. pLabel .. detail, "ok") end
+            return true, "started"
+        end
+
+        -- В безопасном бункере запоминаем cap конечности, чтобы TSU (CMS/Surv12) не урезал макс. ХП вне рейда
+        local prevSurgeryCap = (inSafeZone and m.kind == "surgery" and TM.HasHealth() and ply.TH and istable(ply.TH.cap)) and table.Copy(ply.TH.cap) or nil
 
         -- Закрываем старую привязку к одному слоту и ищем по UID глубоко — даже если игрок переложит предмет во время анимации
         local src = {
@@ -749,6 +984,16 @@ if SERVER then
                 if stamBonus and stamBonus > 0 then
                     local stRatio = (isPool and partialFood and mx > 0) and (used / mx) or 1
                     pr.stamina = math.min(100, (pr.stamina or 100) + math.Round(stamBonus * stRatio))
+                end
+                if prevSurgeryCap and ply.TH and istable(ply.TH.cap) then
+                    local restored = false
+                    for p, v in pairs(prevSurgeryCap) do
+                        if (ply.TH.cap[p] or 1) < (v or 1) then
+                            ply.TH.cap[p] = v
+                            restored = true
+                        end
+                    end
+                    if restored and TarkovHealth and TarkovHealth.Sync then pcall(TarkovHealth.Sync, ply) end
                 end
                 TM.PullSurvivalFromTH(ply, pr)
                 if E.IsBunkerMap and E.IsBunkerMap() and E.SaveProfile then E.SaveProfile(ply) end

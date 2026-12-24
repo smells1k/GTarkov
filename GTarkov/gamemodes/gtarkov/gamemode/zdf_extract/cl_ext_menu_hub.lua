@@ -661,11 +661,25 @@ local function triggerTransition()
 end
 
 -- ════════════════════════════════════════════════════════════════════════════
--- ПОСТОЯННЫЙ НИЖНИЙ БАР EFT (ОБЩИЙ ДЛЯ ГЛ. МЕНЮ, ВЫБОРА КАРТ, ИНВЕНТАРЯ,
--- ТОРГОВЛИ И БАРАХОЛКИ) — ТОЛЬКО КРУПНЫЕ КНОПКИ БЕЗ ЛИШНЕГО ХЛАМА!
+-- ПОСТОЯННЫЙ НИЖНИЙ БАР EFT (1-В-1 ПО СКРИНУ ОРИГИНАЛЬНОГО EFT / SPT 4.1.6):
+-- Чёрная полоса снизу: слева «≡ ГЛАВНОЕ МЕНЮ» + профиль/деньги/HP,
+-- справа плотный ряд «ПЕРСОНАЖ» / «ТОРГОВЦЫ» / «БАРАХОЛКА» + «⚙».
+-- Использует иконки и звук клика из Tarkov Inventory с безопасным fallback.
 -- ════════════════════════════════════════════════════════════════════════════
 local function isInvVisible()
     return IsValid(E._TarkovScreen) and E._TarkovScreen:IsVisible()
+end
+
+local hasTIBarClick = nil
+local function playBottomBarClick()
+    if hasTIBarClick == nil then
+        hasTIBarClick = file.Exists("sound/tarkov_inventory/ui/button_bottombar_click.ogg", "GAME")
+    end
+    if hasTIBarClick then
+        surface.PlaySound("tarkov_inventory/ui/button_bottombar_click.ogg")
+    else
+        playHubUI("ui_click")
+    end
 end
 
 local function createBottomBar()
@@ -680,20 +694,38 @@ local function createBottomBar()
     bar:SetKeyboardInputEnabled(false)
     bar:SetMouseInputEnabled(true)
     bar.Paint = function(_, bw, bh)
-        surface.SetDrawColor(10, 11, 10, 252)
+        -- Почти чистый чёрный фон и тонкая верхняя кромка 1px как в оригинальном EFT
+        surface.SetDrawColor(2, 3, 3, 254)
         surface.DrawRect(0, 0, bw, bh)
-        surface.SetDrawColor(62, 66, 56, 235)
+        surface.SetDrawColor(42, 45, 43, 244)
         surface.DrawRect(0, 0, bw, 1)
     end
 
-    local barBtns = {}
-    local function mkBigTab(id, label, iconKey, isActiveFn, onClick)
+    local leftBtns = {}
+    local rightBtns = {}
+    local function mkBarTab(targetList, id, label, iconCfg, isActiveFn, onClick, opts)
+        opts = opts or {}
         local b = vgui.Create("DButton", bar)
         b:SetText("")
         b._id = id
-        b._label = label
-        b._iconKey = iconKey
+        b._label = label or ""
+        b._iconCfg = iconCfg
+        b._padX = opts.padX or 20
+        b._minW = opts.minW or 44
+        b._iconOnly = opts.iconOnly or false
+        b._drawLeftSep = opts.drawLeftSep or false
+        b._drawRightSep = opts.drawRightSep or false
         b._wasHov = false
+        if opts.tooltip then b:SetTooltip(opts.tooltip) end
+
+        b.CalcWidth = function(s)
+            if s._iconOnly then return s._minW end
+            surface.SetFont("ZDFHub.BarAct")
+            local tw = surface.GetTextSize(s._label)
+            local iw = s._iconCfg and ((s._iconCfg.sz or 16) + (s._iconCfg.gap or 9)) or 0
+            return math.max(s._minW, tw + iw + s._padX * 2)
+        end
+
         b.Paint = function(s, bw, bh)
             local act = isActiveFn()
             local hov = s:IsHovered()
@@ -703,60 +735,144 @@ local function createBottomBar()
             elseif not hov then
                 s._wasHov = false
             end
+
             if act then
+                -- Ровная матовая светло-кремово-серая плашка активной вкладки (1-в-1 как EFT SPT)
+                surface.SetDrawColor(164, 162, 149, 255)
+                surface.DrawRect(1, 1, bw - 2, bh - 2)
                 local tabMat = getMat("tab_active", "zdf_extract/menu/tab_active_bar.png", "smooth")
                 if tabMat then
-                    surface.SetDrawColor(255, 255, 255, 250)
+                    surface.SetDrawColor(235, 233, 222, 45)
                     surface.SetMaterial(tabMat)
-                    surface.DrawTexturedRect(0, 1, bw, bh - 2)
-                else
-                    surface.SetDrawColor(155, 156, 143, 245)
-                    surface.DrawRect(0, 1, bw, bh - 2)
+                    surface.DrawTexturedRect(1, 1, bw - 2, bh - 2)
                 end
-                surface.SetDrawColor(232, 208, 154, 240)
-                surface.DrawRect(0, 0, bw, 2)
+                surface.SetDrawColor(206, 204, 190, 190)
+                surface.DrawRect(1, 1, bw - 2, 1)
+                surface.SetDrawColor(124, 122, 112, 150)
+                surface.DrawRect(1, bh - 2, bw - 2, 1)
+                surface.SetDrawColor(6, 7, 7, 240)
+                surface.DrawRect(0, 1, 1, bh - 1)
+                surface.DrawRect(bw - 1, 1, 1, bh - 1)
             elseif hov then
-                surface.SetDrawColor(38, 42, 36, 235)
-                surface.DrawRect(0, 1, bw, bh - 2)
-                surface.SetDrawColor(155, 156, 143, 180)
-                surface.DrawRect(0, 0, bw, 2)
+                surface.SetDrawColor(34, 37, 35, 250)
+                surface.DrawRect(1, 1, bw - 2, bh - 2)
+                surface.SetDrawColor(138, 140, 128, 220)
+                surface.DrawRect(1, 1, bw - 2, 1)
+                surface.SetDrawColor(5, 6, 6, 235)
+                surface.DrawRect(0, 1, 1, bh - 1)
+                surface.DrawRect(bw - 1, 1, 1, bh - 1)
+            else
+                -- Тёмно-угольная плашка EFT, чуть светлее чистого чёрного фона между блоками
+                surface.SetDrawColor(18, 20, 20, 248)
+                surface.DrawRect(1, 1, bw - 2, bh - 2)
+                surface.SetDrawColor(36, 39, 38, 220)
+                surface.DrawRect(1, 1, bw - 2, 1)
+                surface.SetDrawColor(10, 11, 11, 220)
+                surface.DrawRect(1, bh - 2, bw - 2, 1)
+                surface.SetDrawColor(5, 6, 6, 235)
+                surface.DrawRect(0, 1, 1, bh - 1)
+                surface.DrawRect(bw - 1, 1, 1, bh - 1)
             end
-            local tc = act and Color(18, 18, 14) or (hov and Color(242, 238, 224) or Color(204, 206, 194))
-            local ic = s._iconKey and getMat("ico_" .. s._iconKey, "zdf_extract/menu/ico_" .. s._iconKey .. ".png", "smooth") or nil
-            local isz = 16
-            local font = act and "ZDFHub.BarAct" or "ZDFHub.Bar"
-            surface.SetFont(font)
-            local tw = surface.GetTextSize(s._label)
-            local totalW = (ic and (isz + 8) or 0) + tw
-            local x0 = math.floor((bw - totalW) * 0.5)
-            if ic then
-                surface.SetDrawColor(tc)
-                surface.SetMaterial(ic)
-                surface.DrawTexturedRect(x0, math.floor((bh - isz) * 0.5), isz, isz)
-                x0 = x0 + isz + 8
+
+            local tc = act and Color(14, 14, 12) or (hov and Color(244, 242, 232) or Color(196, 198, 190))
+
+            -- Подбор иконки: приоритет оригинальным спрайтам Tarkov Inventory (если аддон стоит)
+            local cfg = s._iconCfg
+            local icMat, icTint = nil, tc
+            if cfg then
+                if act and cfg.tiOn then
+                    icMat = getMat("ti_" .. cfg.tiOn, "tarkov_inventory/" .. cfg.tiOn .. ".png", "smooth")
+                    if icMat then icTint = Color(255, 255, 255, 255) end
+                elseif (not act) and cfg.ti then
+                    icMat = getMat("ti_" .. cfg.ti, "tarkov_inventory/" .. cfg.ti .. ".png", "smooth")
+                    if icMat then icTint = hov and Color(255, 255, 255, 255) or Color(214, 216, 208, 240) end
+                end
+                if not icMat and cfg.fb then
+                    icMat = getMat("ico_" .. cfg.fb, "zdf_extract/menu/ico_" .. cfg.fb .. ".png", "smooth")
+                    icTint = tc
+                end
             end
-            draw.SimpleText(s._label, font, x0, bh * 0.5, tc, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            surface.SetDrawColor(40, 44, 38, 210)
-            surface.DrawRect(bw - 1, 7, 1, bh - 14)
+
+            local isz = (cfg and cfg.sz) or 16
+            local ih = (cfg and cfg.h) or isz
+            local igap = (cfg and cfg.gap) or 9
+
+            if s._iconOnly then
+                if icMat then
+                    surface.SetDrawColor(icTint)
+                    surface.SetMaterial(icMat)
+                    surface.DrawTexturedRect(math.floor((bw - isz) * 0.5), math.floor((bh - ih) * 0.5), isz, ih)
+                end
+            else
+                local font = act and "ZDFHub.BarAct" or "ZDFHub.Bar"
+                surface.SetFont(font)
+                local tw = surface.GetTextSize(s._label)
+                local totalW = (icMat and (isz + igap) or 0) + tw
+                local x0 = math.floor((bw - totalW) * 0.5)
+                if icMat then
+                    surface.SetDrawColor(icTint)
+                    surface.SetMaterial(icMat)
+                    surface.DrawTexturedRect(x0, math.floor((bh - ih) * 0.5), isz, ih)
+                    x0 = x0 + isz + igap
+                end
+                draw.SimpleText(s._label, font, x0, math.floor(bh * 0.5), tc, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
         end
+
         b.DoClick = function()
-            playHubUI("ui_click")
+            playBottomBarClick()
             onClick()
         end
-        barBtns[#barBtns + 1] = b
+
+        targetList[#targetList + 1] = b
         return b
     end
 
-    mkBigTab("menu", "ГЛАВНОЕ МЕНЮ", "menu",
+    -- ── СЛЕВА: «≡ ГЛАВНОЕ МЕНЮ» + компактный бейдж игрока (деньги • HP) ──
+    mkBarTab(leftBtns, "menu", "ГЛАВНОЕ МЕНЮ",
+        { fb = "menu", sz = 16, gap = 10 },
         function() return not isInvVisible() end,
         function()
             triggerTransition()
             if E.CloseInventoryIfOpen then E.CloseInventoryIfOpen() end
             hubView = "menu"
             if IsValid(hubPanel) and hubPanel.SetHubView then hubPanel:SetHubView("menu") end
-        end
+        end,
+        { padX = 20, drawRightSep = true }
     )
-    mkBigTab("gear", "ИНВЕНТАРЬ", "char",
+
+    local statusBadge = vgui.Create("DPanel", bar)
+    statusBadge.Paint = function(_, bw, bh)
+        if bw < 90 then return end
+        local prof = E.ClientState and E.ClientState.prof
+        local cashTxt = E.FormatMoney and E.FormatMoney((prof and prof.cash) or 0) or tostring((prof and prof.cash) or 0)
+        local ply = LocalPlayer()
+        local hpTxt = IsValid(ply) and string.format("%d/%d HP", math.max(0, ply:Health()), math.max(1, ply:GetMaxHealth())) or ""
+        local ic = getMat("ico_squad", "zdf_extract/menu/ico_squad.png", "smooth")
+        surface.SetFont("ZDFHub.Bar")
+        local cashW = surface.GetTextSize(cashTxt)
+        local sepW = surface.GetTextSize("  •  ")
+        local hpW = surface.GetTextSize(hpTxt)
+        local showHp = (bw >= (ic and 22 or 0) + cashW + sepW + hpW + 24)
+        local x0 = 14
+        if ic then
+            surface.SetDrawColor(168, 172, 162, 210)
+            surface.SetMaterial(ic)
+            surface.DrawTexturedRect(x0, math.floor((bh - 16) * 0.5), 16, 16)
+            x0 = x0 + 23
+        end
+        draw.SimpleText(cashTxt, "ZDFHub.Bar", x0, math.floor(bh * 0.5), Color(224, 196, 108), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        if showHp and hpTxt ~= "" then
+            x0 = x0 + cashW
+            draw.SimpleText("  •  ", "ZDFHub.Bar", x0, math.floor(bh * 0.5), Color(96, 102, 94), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            x0 = x0 + sepW
+            draw.SimpleText(hpTxt, "ZDFHub.Bar", x0, math.floor(bh * 0.5), Color(148, 206, 98), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        end
+    end
+
+    -- ── СПРАВА (1-в-1 EFT): «ПЕРСОНАЖ» / «ТОРГОВЦЫ» / «БАРАХОЛКА» / «⚙» ──
+    mkBarTab(rightBtns, "gear", "ПЕРСОНАЖ",
+        { ti = "tab_gear", tiOn = "tab_gear_on", fb = "char", sz = 20, h = 19, gap = 8 },
         function()
             if not isInvVisible() then return false end
             local t = E.GetActiveInvTab and E.GetActiveInvTab() or "gear"
@@ -766,9 +882,11 @@ local function createBottomBar()
             triggerTransition()
             if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("gear")
             elseif E.OpenInventory then E.OpenInventory("gear") end
-        end
+        end,
+        { padX = 22, drawLeftSep = true }
     )
-    mkBigTab("trader", "ТОРГОВЛЯ", "traders",
+    mkBarTab(rightBtns, "trader", "ТОРГОВЦЫ",
+        { fb = "traders", sz = 18, gap = 8 },
         function()
             if not isInvVisible() then return false end
             local t = E.GetActiveInvTab and E.GetActiveInvTab() or ""
@@ -778,9 +896,11 @@ local function createBottomBar()
             triggerTransition()
             if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("trader")
             elseif E.OpenInventory then E.OpenInventory("trader") end
-        end
+        end,
+        { padX = 20, drawLeftSep = true }
     )
-    mkBigTab("flea", "БАРАХОЛКА", "flea",
+    mkBarTab(rightBtns, "flea", "БАРАХОЛКА",
+        { fb = "flea", sz = 16, gap = 8 },
         function()
             if not isInvVisible() then return false end
             local t = E.GetActiveInvTab and E.GetActiveInvTab() or ""
@@ -790,50 +910,54 @@ local function createBottomBar()
             triggerTransition()
             if E.OpenOrSwitchInventory then E.OpenOrSwitchInventory("flea")
             elseif E.OpenInventory then E.OpenInventory("flea") end
-        end
+        end,
+        { padX = 20, drawLeftSep = true }
+    )
+    mkBarTab(rightBtns, "settings", "",
+        { fb = "settings", sz = 17, gap = 0 },
+        function() return IsValid(E._RaidFrame) and E._RaidFrame:IsVisible() end,
+        function()
+            if E.OpenSettingsUI then E.OpenSettingsUI("raid")
+            else RunConsoleCommand("gtarkov_set") end
+        end,
+        { iconOnly = true, minW = 46, drawLeftSep = true, tooltip = "Настройки (gtarkov_set)" }
     )
 
-    -- Компактный индикатор денег и HP справа (не кнопка!)
-    local statusBadge = vgui.Create("DPanel", bar)
-    statusBadge.Paint = function(_, bw, bh)
-        local prof = E.ClientState and E.ClientState.prof
-        local cashTxt = E.FormatMoney and E.FormatMoney((prof and prof.cash) or 0) or tostring((prof and prof.cash) or 0)
-        local ply = LocalPlayer()
-        local hpTxt = IsValid(ply) and string.format("%d/%d HP", math.max(0, ply:Health()), math.max(1, ply:GetMaxHealth())) or ""
-        local ic = getMat("ico_squad", "zdf_extract/menu/ico_squad.png", "smooth")
-        surface.SetFont("ZDFHub.Bar")
-        local hpW = surface.GetTextSize(hpTxt)
-        local sepW = surface.GetTextSize("  •  ")
-        local cashW = surface.GetTextSize(cashTxt)
-        local total = (ic and 22 or 0) + cashW + sepW + hpW
-        local x0 = bw - total - 16
-        if ic then
-            surface.SetDrawColor(178, 182, 170, 210)
-            surface.SetMaterial(ic)
-            surface.DrawTexturedRect(x0, math.floor((bh - 16) * 0.5), 16, 16)
-            x0 = x0 + 22
-        end
-        draw.SimpleText(cashTxt, "ZDFHub.Bar", x0, bh * 0.5, Color(224, 196, 108), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        x0 = x0 + cashW
-        draw.SimpleText("  •  ", "ZDFHub.Bar", x0, bh * 0.5, Color(120, 126, 114), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        x0 = x0 + sepW
-        draw.SimpleText(hpTxt, "ZDFHub.Bar", x0, bh * 0.5, Color(148, 206, 98), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    end
-
     bar.PerformLayout = function(_, w, h)
-        local n = math.max(1, #barBtns)
-        local badgeW = math.Clamp(math.floor(w * 0.18), 210, 290)
-        local btnsW = math.max(n * 120, w - badgeW)
-        local baseBW = math.floor(btnsW / n)
+        local gap = 2
         local lx = 0
-        for i, b in ipairs(barBtns) do
-            local bw = (i == n) and (btnsW - lx) or baseBW
+        for i, b in ipairs(leftBtns) do
+            local bw = b:CalcWidth()
             b:SetPos(lx, 0)
             b:SetSize(bw, h)
-            lx = lx + bw
+            lx = lx + bw + (i < #leftBtns and gap or 0)
         end
+
+        local totalR = 0
+        local rWidths = {}
+        for i, b in ipairs(rightBtns) do
+            rWidths[i] = b:CalcWidth()
+            totalR = totalR + rWidths[i]
+        end
+        local totalGaps = gap * math.max(0, #rightBtns - 1)
+
+        -- Если экран очень узкий, аккуратно поджимаем правые вкладки, сохраняя кликабельность
+        local availR = math.max(120, w - lx - totalGaps)
+        local scaleR = (totalR > availR) and (availR / totalR) or 1
+        local rx = w
+        for i = #rightBtns, 1, -1 do
+            local b = rightBtns[i]
+            local bw = math.max(b._iconOnly and 36 or 72, math.floor(rWidths[i] * scaleR))
+            rx = rx - bw
+            b:SetPos(rx, 0)
+            b:SetSize(bw, h)
+            if i > 1 then rx = rx - gap end
+        end
+
+        local badgeW = math.max(0, rx - lx)
+        statusBadge:SetVisible(badgeW >= 100)
         statusBadge:SetPos(lx, 0)
-        statusBadge:SetSize(math.max(120, w - lx), h)
+        statusBadge:SetSize(badgeW, h)
     end
     bar:InvalidateLayout(true)
 
@@ -1272,9 +1396,9 @@ local function createHubPanel()
 
         local cw = math.max(300, mapScroll:GetWide() - 12)
         local gap = 10
-        local cols = (cw >= 640) and 3 or ((cw >= 400) and 2 or 1)
+        local cols = (cw >= 1100) and 4 or ((cw >= 640) and 3 or ((cw >= 400) and 2 or 1))
         local cardW = math.floor((cw - gap * (cols - 1)) / cols)
-        local thumbH = math.floor(cardW * 0.68)
+        local thumbH = math.floor(cardW * ((cols >= 4) and 0.75 or 0.70))
         local cardH = thumbH + 46
 
         if #filtered == 0 then

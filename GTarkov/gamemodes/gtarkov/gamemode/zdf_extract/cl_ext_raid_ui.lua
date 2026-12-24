@@ -88,9 +88,16 @@ local function getMapThumbInfo(mapName)
             local mat = Material(path, "smooth")
             if mat and not mat:IsError() then
                 local pw, ph = readPngSize(path)
-                if not pw or not ph then
+                if not pw or not ph or pw <= 0 or ph <= 0 then
                     pw = tonumber(mat:Width()) or 0
                     ph = tonumber(mat:Height()) or 0
+                    if (pw <= 0 or ph <= 0) and mat.GetTexture then
+                        local tex = mat:GetTexture("$basetexture")
+                        if tex then
+                            pw = tonumber(tex:Width()) or 0
+                            ph = tonumber(tex:Height()) or 0
+                        end
+                    end
                 end
                 thumbCache[key] = { mat = mat, w = pw, h = ph }
                 return thumbCache[key]
@@ -114,6 +121,13 @@ local function drawMapThumb(mapName, x, y, w, h, alpha)
     if not tw or not th or tw <= 0 or th <= 0 then
         tw = tonumber(info.mat:Width()) or 0
         th = tonumber(info.mat:Height()) or 0
+        if (tw <= 0 or th <= 0) and info.mat.GetTexture then
+            local tex = info.mat:GetTexture("$basetexture")
+            if tex then
+                tw = tonumber(tex:Width()) or 0
+                th = tonumber(tex:Height()) or 0
+            end
+        end
     end
     surface.SetDrawColor(255, 255, 255, alpha or 255)
     surface.SetMaterial(info.mat)

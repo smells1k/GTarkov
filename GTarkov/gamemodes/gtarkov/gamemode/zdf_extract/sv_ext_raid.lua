@@ -1189,9 +1189,10 @@ function E.EnterMenuHub(ply)
     local prof = E.GetProfile(ply) or E.LoadProfile(ply)
     local wasInRaid = (ply._zdfInHub == false)
     local wasDead = (not ply:Alive()) or ply._zdfDiedInRaid
-    -- Если игрок возвращается из рейда живым — запоминаем его ТОЧНОЕ HP, конечности, раны, еду и воду!
-    if wasInRaid and ply:Alive() and not ply._zdfDiedInRaid and prof and E.TM and E.TM.CaptureHealthState then
-        pcall(E.TM.CaptureHealthState, ply, prof)
+    -- Если игрок возвращается из рейда живым — останавливаем кровотечения и запоминаем ТОЧНОЕ HP, конечности, раны, еду и воду!
+    if wasInRaid and ply:Alive() and not ply._zdfDiedInRaid and prof and E.TM then
+        if E.TM.ClearBleeds then pcall(E.TM.ClearBleeds, ply, prof) end
+        if E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, ply, prof) end
     end
     playerExtract[ply] = nil
     ply:SetNWFloat("ZDF_ExtProgress", 0)
@@ -1204,6 +1205,15 @@ function E.EnterMenuHub(ply)
         ply:Spawn()
     else
         ply:UnSpectate()
+    end
+    if TarkovSupplies and TarkovSupplies.CancelMedUse and ply.TSU_Using then
+        pcall(TarkovSupplies.CancelMedUse, ply)
+        ply.TSU_Using = nil
+        ply:SetNW2Float("ti_use_end", 0)
+        ply:SetNW2Int("ti_use_uid", 0)
+        ply:SetNW2String("ti_use_name", "")
+        ply:SetNW2Bool("ti_use_freeze", false)
+        ply:SetNW2Float("tsu_heal_rate", 0)
     end
     ply:StripWeapons()
     ply:Freeze(true)
@@ -1219,6 +1229,10 @@ function E.EnterMenuHub(ply)
         ply._zdfDiedInRaid = false
     elseif prof and E.TM and E.TM.ApplyHealthState then
         pcall(E.TM.ApplyHealthState, ply, prof)
+    end
+    -- В хабе/бункере кровотечения всегда остановлены (в т.ч. со старых сохранений).
+    if E.TM and E.TM.ClearBleeds then
+        pcall(E.TM.ClearBleeds, ply, prof)
     end
     local anyOut = false
     for _, p in ipairs(player.GetHumans()) do
@@ -1597,8 +1611,9 @@ timer.Create("ZDF_Ext_RaidTick", 0.25, 0, function()
                     if prof then
                         prof.extracted = (prof.extracted or 0) + 1
                         prof.cash = (prof.cash or 0) + bonus
-                        if p:Alive() and E.TM and E.TM.CaptureHealthState then
-                            pcall(E.TM.CaptureHealthState, p, prof)
+                        if p:Alive() and E.TM then
+                            if E.TM.ClearBleeds then pcall(E.TM.ClearBleeds, p, prof) end
+                            if E.TM.CaptureHealthState then pcall(E.TM.CaptureHealthState, p, prof) end
                         end
                     end
                     E.SaveProfile(p)

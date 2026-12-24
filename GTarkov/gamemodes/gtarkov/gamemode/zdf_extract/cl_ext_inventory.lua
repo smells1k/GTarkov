@@ -96,6 +96,13 @@ local function buildItemCompatMatcher(item)
     local magCls = isMag and (E.MagWeaponOf and E.MagWeaponOf(item.id)) or nil
     local magCal = isMag and def and def.realCal or nil
     local feedFn = E.CanAmmoFeedCaliber
+    local unpackFn = E.CanUnpackFeedCaliber
+    local function ammoMatchesCal(aDef, cal)
+        if not aDef or not cal then return false end
+        if feedFn and feedFn(aDef, cal) then return true end
+        if unpackFn and unpackFn(aDef, cal) then return true end
+        return false
+    end
 
     return {
         matches = function(other)
@@ -106,36 +113,36 @@ local function buildItemCompatMatcher(item)
             local od = E.GetDef and E.GetDef(other.id) or nil
             if not od then return false end
 
-            -- 1. Навели на ОРУЖИЕ -> подсвечиваем его магазины (золото) и подходящие патроны (голубой)
+            -- 1. Навели на ОРУЖИЕ -> подсвечиваем его магазины (золото) и подходящие патроны/коробки (голубой)
             if isWep then
                 if E.IsMagItem and E.IsMagItem(other.id) and wepCls and ((E.AreMagsCompatible and E.AreMagsCompatible(other.id, wepCls)) or (E.MagWeaponOf(other.id) == wepCls)) then
                     return "mag"
                 end
-                if wepCal and feedFn and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" then
-                    if feedFn(od, wepCal) then return "ammo" end
+                if wepCal and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" then
+                    if ammoMatchesCal(od, wepCal) then return "ammo" end
                 end
                 return false
             end
 
-            -- 2. Навели на МАГАЗИН -> подсвечиваем подходящее оружие (золото) и патроны под его калибр (голубой)
+            -- 2. Навели на МАГАЗИН -> подсвечиваем подходящее оружие (золото) и патроны/коробки под его калибр (голубой)
             if isMag then
                 if od.cat == "weapon" and not od.isGrenade and od.tierKey ~= "melee" and od.tierKey ~= "utility" then
                     local oc = E.WeaponClassOf and E.WeaponClassOf(other.id) or od.cls
                     if oc and ((E.AreMagsCompatible and E.AreMagsCompatible(item.id, oc)) or (magCls and oc == magCls)) then return "weapon" end
                 end
-                if magCal and feedFn and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" then
-                    if feedFn(od, magCal) then return "ammo" end
+                if magCal and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" then
+                    if ammoMatchesCal(od, magCal) then return "ammo" end
                 end
                 return false
             end
 
-            -- 3. Навели на ПАТРОНЫ / КАЛИБР -> подсвечиваем магазины этого калибра (золото) и оружие (голубой)
-            if isAmmo and feedFn then
-                if E.IsMagItem and E.IsMagItem(other.id) and od.realCal and feedFn(def, od.realCal) then
+            -- 3. Навели на ПАТРОНЫ / КОРОБКУ / КАЛИБР -> подсвечиваем магазины этого калибра (золото) и оружие (голубой)
+            if isAmmo then
+                if E.IsMagItem and E.IsMagItem(other.id) and od.realCal and ammoMatchesCal(def, od.realCal) then
                     return "mag"
                 end
                 if od.cat == "weapon" and not od.isGrenade and od.tierKey ~= "melee" and od.tierKey ~= "utility" and od.realCal then
-                    if feedFn(def, od.realCal) then return "weapon" end
+                    if ammoMatchesCal(def, od.realCal) then return "weapon" end
                 end
                 return false
             end

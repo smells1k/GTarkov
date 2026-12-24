@@ -82,7 +82,7 @@ local function buildCatalog(ply)
 
     -- Статичные предметы (броня, разгрузки, рюкзаки, мед, еда, реальные калибры + спидлоадер; старые коробки и questOnly скрыты)
     for id, d in pairs(E.Items) do
-        if d.cat ~= "loot" and not d.legacyAmmo and not d.questOnly then
+        if d.cat ~= "loot" and not d.legacyAmmo and not d.questOnly and not d.hideTrader then
             local buyAmt = (d.cat == "ammo") and (d.packAmt or 1) or 1
             local hasBarter = (istable(d.barter) and #d.barter > 0)
             local price = hasBarter and 0 or ((d.cat == "ammo") and math.max(15, math.floor((d.price or 5) * buyAmt)) or math.max(10, math.floor(d.price or 100)))
@@ -426,7 +426,7 @@ local function buildFleaCatalog(ply)
     -- 1. ВСЕ статичные предметы (включая хлам/бартер, кейсы за наличку, ВСЕ шприцы, броню, плиты, шлемы, еду, патроны)
     local staticIds = {}
     for id, d in pairs(E.Items) do
-        if not d.legacyAmmo and not d.questOnly then
+        if not d.legacyAmmo and not d.questOnly and not d.hideTrader then
             staticIds[#staticIds + 1] = id
         end
     end

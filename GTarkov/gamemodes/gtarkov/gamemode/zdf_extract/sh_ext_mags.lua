@@ -296,8 +296,18 @@ end
 
 function E.CanAmmoFeedCaliber(ammoDef, realCal)
     if not ammoDef or ammoDef.cat ~= "ammo" or ammoDef.isSpeedloader then return false end
+    -- Закрытые коробки/пачки/цинки нельзя заряжать напрямую — сначала распаковать в одиночные патроны (round_*)!
+    if ammoDef.isAmmoBox then return false end
     if ammoDef.ammoType == "__ACTIVE__" then return true end
     if ammoDef.ammoType == "Grenade" then return false end
+    if ammoDef.caliber and realCal and ammoDef.caliber == realCal then return true end
+    local broad = BROAD_COMPAT[ammoDef.id or ""]
+    if broad and realCal and broad[realCal] then return true end
+    return false
+end
+
+function E.CanUnpackFeedCaliber(ammoDef, realCal)
+    if not ammoDef or not ammoDef.isAmmoBox or not ammoDef.unpackTo then return false end
     if ammoDef.caliber and realCal and ammoDef.caliber == realCal then return true end
     local broad = BROAD_COMPAT[ammoDef.id or ""]
     if broad and realCal and broad[realCal] then return true end

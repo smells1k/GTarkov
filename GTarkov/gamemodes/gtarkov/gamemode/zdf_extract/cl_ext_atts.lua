@@ -854,7 +854,7 @@ local function applyAttsOnClient(wep, btype, itemAtts, attHash)
                             end
                         end
                         local node = { Installed = target, SubAttachments = {} }
-                        if target and depth < 3 then
+                        if target and depth < 5 then
                             local attTbl = ARC9 and ARC9.Attachments and ARC9.Attachments[target] or nil
                             if attTbl and istable(attTbl.Attachments) and #attTbl.Attachments > 0 then
                                 local subDef = (defNode and defNode.Installed == target and istable(defNode.SubAttachments)) and defNode.SubAttachments or nil
@@ -997,3 +997,919 @@ hook.Add("InitPostEntity", "ZDF_Ext_AttClReady", function()
     end
 end)
 timer.Simple(1.0, function() patchArc9BaseClient(); wrapExternalCustomHooksAndCmds() end)
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- ЖИВЫЕ 3D-ИКОНКИ ОРУЖИЯ ARC9 EFT (точная математика официального ARC-9!)
+-- Реализовано 1-в-1 по cl_model.lua / sh_subatts.lua / sh_elements.lua / cl_drawmodel.lua:
+--   • base model = sw.WorldModelMirror or sw.ViewModel + ResetSequence("idle") + SetupBones()
+--   • вложенные слоты наследуют parent.Bone и складывают Pos по Rotate(-att_ang) с -sp
+--   • GetAttachmentPos: LocalToWorld(Vector(p.x, -p.y, p.z)), RotateAroundAxis(F:r, R:p, U:y),
+--     ModelOffset по aang:Forward()*x + Right()*y + Up()*z
+--   • AttachmentElements: Installed + InstalledElements + UnInstalledElements + DefaultElements
+--     + ActivateElements + Category → Bodygroups / AttPosMods / Models / Skin / HideBones
+--   • BoneMerge (EF_BONEMERGE + SetParent) и масштаб через EnableMatrix("RenderMultiply")
+-- zdf_live_icons_v2: 0=выкл, 1=схрон/экипировка/мод., 2=всё включая торговцев
+-- ═══════════════════════════════════════════════════════════════════════════
+do
+    local cvLiveIcons = CreateClientConVar("zdf_live_icons_v2", "1", false, false,
+        "Живые 3D-иконки оружия ARC9 EFT (0=выкл, 1=схрон/экипировка/мод., 2=всё)")
+    local cvLiveFill = CreateClientConVar("zdf_live_fill", "0.92", false, false,
+        "Заполнение ячейки живыми 3D-иконками ARC9 EFT (0.70–0.96, по умолчанию 0.92)")
+
+    local LI = {}
+    E.LiveIcons = LI
+    function LI.GetFill()
+        local v = cvLiveFill and cvLiveFill:GetFloat() or 0.92
+        return math.Clamp(v, 0.70, 0.96)
+    end
+
+    local attPool = {}
+    local mdlExistCache = {}
+    local lastLiveDump = {}
+
+    local function mdlExists(path)
+        if not isstring(path) or path == "" then return false end
+        local c = mdlExistCache[path]
+        if c ~= nil then return c end
+        local ok = (not file or not file.Exists or file.Exists(path, "GAME")) and true or false
+        mdlExistCache[path] = ok
+        return ok
+    end
+
+    local function resetPoolEnt(e)
+        if e.SetParent then e:SetParent(NULL) end
+        if e.RemoveEffects and EF_BONEMERGE then e:RemoveEffects(EF_BONEMERGE) end
+        if e.DisableMatrix then pcall(e.DisableMatrix, e, "RenderMultiply") end
+        if e.SetMaterial then e:SetMaterial("") end
+        if e.SetSubMaterial then
+            for si = 0, 7 do e:SetSubMaterial(si, "") end
+        end
+        if e.SetModelScale then e:SetModelScale(1, 0) end
+        if e.SetColor then e:SetColor(color_white) end
+        if e.SetSkin then e:SetSkin(0) end
+        local nbg = e.GetNumBodyGroups and e:GetNumBodyGroups() or 0
+        for b = 0, nbg - 1 do e:SetBodygroup(b, 0) end
+    end
+
+    local function getPoolEnt(idx, mdl)
+        local e = attPool[idx]
+        if not IsValid(e) then
+            e = ClientsideModel(mdl, RENDERGROUP_OTHER)
+            if not IsValid(e) then return nil end
+            e:SetNoDraw(true)
+            attPool[idx] = e
+        else
+            resetPoolEnt(e)
+            if string.lower(e:GetModel() or "") ~= string.lower(mdl) then
+                e:SetModel(mdl)
+            end
+        end
+        local em = string.lower(e:GetModel() or "")
+        if em == "" or em == "models/error.mdl" then
+            mdlExistCache[mdl] = false
+            return nil
+        end
+        resetPoolEnt(e)
+        return e
+    end
+
+    function LI.Cleanup()
+        for i = #attPool, 1, -1 do
+            local e = attPool[i]
+            if IsValid(e) then
+                if e.SetParent then e:SetParent(NULL) end
+                e:Remove()
+            end
+            attPool[i] = nil
+        end
+    end
+
+    local function getMagAttId(item)
+        if not istable(item) or not item.magItemId or not E.GetDef then return nil end
+        local md = E.GetDef(item.magItemId)
+        if md and isstring(md.magAttId) and md.magAttId ~= "" then
+            return md.magAttId
+        end
+        return nil
+    end
+
+    function LI.HasCustomState(item)
+        if not istable(item) then return false end
+        if item.magRemoved == true then return true end
+        if getMagAttId(item) then return true end
+        if istable(item.atts) then
+            for _ in pairs(item.atts) do return true end
+        end
+        return false
+    end
+
+    function LI.ShouldLive(itemId, def, item, isTraderCard)
+        local mode = cvLiveIcons and cvLiveIcons:GetInt() or 1
+        if mode <= 0 then return false end
+        if not def or def.cat ~= "weapon" or def.isGrenade then return false end
+        if not (ARC9 and istable(ARC9.Attachments)) then return false end
+        local cls = E.WeaponClassOf and E.WeaponClassOf(itemId) or def.cls
+        if not cls or not A.GetWeaponBaseType or A.GetWeaponBaseType(cls) ~= "arc9" then return false end
+        local sw = weapons and weapons.Get and weapons.Get(cls) or nil
+        if not sw or not istable(sw.Attachments) then return false end
+        if mode >= 2 then return true end
+        if not isTraderCard then return true end
+        return LI.HasCustomState(item)
+    end
+
+    function LI.BuildKey(itemId, item, isRot)
+        local parts = {}
+        if istable(item) and istable(item.atts) then
+            for k, v in pairs(item.atts) do
+                parts[#parts + 1] = tostring(k) .. "=" .. (v == false and "0" or tostring(v))
+            end
+            table.sort(parts)
+        end
+        local magTag = (istable(item) and item.magRemoved == true) and "X" or (getMagAttId(item) or "D")
+        return "LIVE48|" .. tostring(itemId) .. "|M:" .. magTag .. "|A:" .. table.concat(parts, ";") .. (isRot and "|R" or "|N")
+    end
+
+    local function applyBodygroups(ent, bgs)
+        if not IsValid(ent) or not bgs then return end
+        if isstring(bgs) then
+            if ent.SetBodyGroups then
+                pcall(ent.SetBodyGroups, ent, bgs)
+            else
+                for i = 1, #bgs do
+                    local v = tonumber(string.sub(bgs, i, i))
+                    if v then ent:SetBodygroup(i - 1, v) end
+                end
+            end
+        elseif istable(bgs) then
+            for k, v in pairs(bgs) do
+                if istable(v) then
+                    local ind = v.ind ~= nil and v.ind or v[1]
+                    local bg = v.bg ~= nil and v.bg or v[2]
+                    if ind ~= nil and bg ~= nil then
+                        ent:SetBodygroup(tonumber(ind) or 0, tonumber(bg) or 0)
+                    end
+                elseif isnumber(k) and isnumber(v) then
+                    ent:SetBodygroup(k, v)
+                end
+            end
+        end
+    end
+
+    local function isSkipVisualSlot(catStr)
+        local cl = string.lower(tostring(catStr or ""))
+        if string.find(cl, "universal_camo", 1, true) then return true end
+        if string.find(cl, "charm", 1, true) then return true end
+        if string.find(cl, "sticker", 1, true) then return true end
+        if string.find(cl, "cosmetic", 1, true) then return true end
+        return false
+    end
+
+    local function isMagSlot(catStr)
+        local cl = string.lower(tostring(catStr or ""))
+        return (string.find(cl, "_mag", 1, true) ~= nil) or (string.find(cl, "mag_", 1, true) ~= nil) or (cl == "mag")
+    end
+
+    local function getAttTblSafe(attId)
+        if not isstring(attId) or attId == "" or not ARC9 then return nil end
+        if ARC9.GetAttTable then
+            local t = ARC9.GetAttTable(attId)
+            if istable(t) then return t end
+        end
+        return ARC9.Attachments and ARC9.Attachments[attId] or nil
+    end
+
+    local function applyRenderScale(ent, sc)
+        if not IsValid(ent) then return end
+        local v = isvector(sc) and sc or Vector(sc, sc, sc)
+        if math.abs(v.x - 1) < 0.002 and math.abs(v.y - 1) < 0.002 and math.abs(v.z - 1) < 0.002 then return end
+        if Matrix and ent.EnableMatrix then
+            local mat = Matrix()
+            mat:Scale(v)
+            ent:EnableMatrix("RenderMultiply", mat)
+        elseif ent.SetModelScale then
+            ent:SetModelScale(math.Clamp((v.x + v.y + v.z) / 3, 0.1, 3.0), 0)
+        end
+    end
+
+    local function markElList(dst, list)
+        if isstring(list) and list ~= "" then
+            dst[list] = true
+        elseif istable(list) then
+            for _, el in ipairs(list) do
+                if isstring(el) and el ~= "" then dst[el] = true end
+            end
+        end
+    end
+
+    local function copyVec(v)
+        if not v then return Vector(0, 0, 0) end
+        return Vector(v.x or v[1] or 0, v.y or v[2] or 0, v.z or v[3] or 0)
+    end
+
+    local function copyAng(a)
+        if not a then return Angle(0, 0, 0) end
+        return Angle(a.p or a[1] or 0, a.y or a[2] or 0, a.r or a[3] or 0)
+    end
+
+    local function setIdleSequence(ent, sw)
+        if not IsValid(ent) or not ent.LookupSequence or not ent.ResetSequence then return end
+        local cands = {}
+        local anims = istable(sw) and sw.Animations or nil
+        if istable(anims) and istable(anims.idle) then
+            local src = anims.idle.Source
+            if isstring(src) then cands[#cands + 1] = src
+            elseif istable(src) then
+                for _, s in ipairs(src) do
+                    if isstring(s) then cands[#cands + 1] = s end
+                end
+            end
+        end
+        cands[#cands + 1] = "idle"
+        cands[#cands + 1] = "idle_raw"
+        cands[#cands + 1] = "Idle"
+        for _, nm in ipairs(cands) do
+            local seq = ent:LookupSequence(nm)
+            if seq and seq >= 0 then
+                ent:ResetSequence(seq)
+                if ent.SetCycle then ent:SetCycle(0) end
+                if ent.SetPoseParameter then ent:SetPoseParameter("sights", 0) end
+                return
+            end
+        end
+    end
+
+    -- Собирает полную 3D-модель ARC9 EFT с точной математикой HaodongMo/ARC-9!
+    function LI.PrepareArc9Assembly(cls, item, baseEnt, basePos, baseAng, fallbackModel)
+        local sw = weapons and weapons.Get and weapons.Get(cls) or nil
+        if not sw or not IsValid(baseEnt) or not (ARC9 and istable(ARC9.Attachments)) then return nil end
+
+        local chosenMdl = nil
+        if isstring(sw.WorldModelMirror) and sw.WorldModelMirror ~= "" and mdlExists(sw.WorldModelMirror) then
+            chosenMdl = sw.WorldModelMirror
+        elseif isstring(sw.ViewModel) and sw.ViewModel ~= "" and mdlExists(sw.ViewModel) then
+            chosenMdl = sw.ViewModel
+        elseif isstring(fallbackModel) and fallbackModel ~= "" and mdlExists(fallbackModel) then
+            chosenMdl = fallbackModel
+        elseif isstring(sw.WorldModel) and sw.WorldModel ~= "" and mdlExists(sw.WorldModel) then
+            chosenMdl = sw.WorldModel
+        end
+        if not chosenMdl then return nil end
+
+        resetPoolEnt(baseEnt)
+        if string.lower(baseEnt:GetModel() or "") ~= string.lower(chosenMdl) then
+            baseEnt:SetModel(chosenMdl)
+        end
+        local em = string.lower(baseEnt:GetModel() or "")
+        if em == "" or em == "models/error.mdl" then return nil end
+        resetPoolEnt(baseEnt)
+
+        baseEnt:SetSkin(tonumber(sw.DefaultSkin) or 0)
+        applyBodygroups(baseEnt, sw.DefaultBodygroups)
+        setIdleSequence(baseEnt, sw)
+
+        local bOrg = basePos or Vector(0, 0, 0)
+        local bRot = baseAng or Angle(0, 0, 0)
+        baseEnt:SetPos(bOrg)
+        baseEnt:SetAngles(bRot)
+        if baseEnt.SetRenderOrigin then baseEnt:SetRenderOrigin(bOrg) end
+        if baseEnt.SetRenderAngles then baseEnt:SetRenderAngles(bRot) end
+        if baseEnt.InvalidateBoneCache then pcall(baseEnt.InvalidateBoneCache, baseEnt) end
+        if baseEnt.SetupBones then pcall(baseEnt.SetupBones, baseEnt) end
+
+        local itemAtts = (istable(item) and istable(item.atts)) and item.atts or {}
+        local magRemoved = (istable(item) and item.magRemoved == true) or false
+        local magAttOverride = getMagAttId(item)
+        -- Берём реальное заводское дерево вложенных обвесов оружия (sw.Attachments[i].SubAttachments)!
+        -- В ARC9 EFT именно там лежат штатные ствол/цевьё/газблок MCX, пистолетная рукоятка/дульник/сошки РПД, целик АК-12!
+        local defTree = clSnapshotArcTree(clGetFactoryArcTree(cls, sw.Attachments))
+
+        -- Проход 1: определяем все активные обвесы и набор элементов В ДЕТЕРМИНИРОВАННОМ ПОРЯДКЕ (как sh_elements.lua)
+        local activeEls = {}
+        local activeElOrder = {}
+        local function addElName(nm)
+            if isstring(nm) and nm ~= "" and not activeEls[nm] then
+                activeEls[nm] = true
+                activeElOrder[#activeElOrder + 1] = nm
+            end
+        end
+        local function addElList(list)
+            if isstring(list) then addElName(list)
+            elseif istable(list) then
+                for _, el in ipairs(list) do addElName(el) end
+            end
+        end
+        addElList(sw.DefaultElements)
+        local extraAttEleTables = {}
+        local skipDump = {}
+
+        local function collectElements(slotList, defList, prefix, depth)
+            if depth > 5 or not istable(slotList) then return end
+            for i, sl in ipairs(slotList) do
+                if istable(sl) then
+                    local defNode = istable(defList) and defList[i] or nil
+                    local catStr = istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or "")
+                    local path = prefix and (prefix .. "." .. i) or tostring(i)
+                    if sl.Hidden then
+                        skipDump[#skipDump + 1] = "  [HIDDEN_SLOT] " .. path .. " cat=" .. catStr .. " inst=" .. tostring((defNode and defNode.Installed) or sl.Installed)
+                    elseif not isSkipVisualSlot(catStr) then
+                        local defId = (defNode and isstring(defNode.Installed) and defNode.Installed ~= "") and defNode.Installed
+                            or ((isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil)
+                        local inst
+                        if depth == 0 and isMagSlot(catStr) then
+                            if magRemoved then inst = nil
+                            elseif magAttOverride and getAttTblSafe(magAttOverride) then inst = magAttOverride
+                            else inst = defId end
+                        else
+                            local ov = A.GetAtt and A.GetAtt(itemAtts, path) or nil
+                            if ov == false then inst = nil
+                            elseif isstring(ov) and ov ~= "" then inst = ov
+                            else inst = defId end
+                        end
+
+                        local attTbl = inst and getAttTblSafe(inst) or nil
+                        if attTbl then
+                            addElList(sl.InstalledElements)
+                            addElName(inst)
+                            addElList(attTbl.ActivateElements)
+                            addElList(attTbl.Category)
+                            if istable(attTbl.Element) then
+                                extraAttEleTables[#extraAttEleTables + 1] = attTbl.Element
+                            end
+                            if istable(attTbl.Attachments) and #attTbl.Attachments > 0 then
+                                local subDef = (defNode and defNode.Installed == inst and istable(defNode.SubAttachments)) and defNode.SubAttachments
+                                    or (istable(sl.SubAttachments) and sl.SubAttachments or nil)
+                                collectElements(attTbl.Attachments, subDef, path, depth + 1)
+                            end
+                        else
+                            if inst then
+                                skipDump[#skipDump + 1] = "  [NO_ATT_TBL] " .. path .. " inst=" .. tostring(inst)
+                            end
+                            addElList(sl.UnInstalledElements)
+                            addElList(sl.EmptyElements)
+                        end
+                    end
+                end
+            end
+        end
+        collectElements(sw.Attachments, defTree, nil, 0)
+
+        -- Собираем активные таблицы AttachmentElements + AttPosMods + HideBones + Skin/Bodygroups (детерминированно!)
+        local function readBgStr(ent)
+            local out = {}
+            local nb = ent.GetNumBodyGroups and ent:GetNumBodyGroups() or 0
+            for b = 0, math.min(nb - 1, 24) do out[#out + 1] = tostring(ent:GetBodygroup(b) or 0) end
+            return table.concat(out, "")
+        end
+        local fakeWep = setmetatable({
+            Attachments = sw.Attachments or {},
+            GetElements = function() return activeEls end,
+            HasElement = function(_, el) return activeEls[el] == true end,
+            GetValue = function(_, k) return sw[k] end,
+            GetProcessedValue = function(_, k) return sw[k] end,
+            GetOwner = function() return NULL end,
+            Clip1 = function() return magRemoved and 0 or 30 end,
+            GetLoadedRounds = function() return magRemoved and 0 or 30 end,
+            GetMaxClip1 = function() return 30 end,
+            GetSight = function() return {} end,
+            GetCustomize = function() return false end,
+            GetUBGL = function() return false end,
+            GetReloading = function() return false end,
+            GetSafe = function() return false end,
+            GetFiremode = function() return 1 end,
+            GetNWInt = function() return 0 end,
+            GetNWBool = function() return false end,
+            GetNWFloat = function() return 0 end,
+            GetNWString = function() return "" end,
+            GetNW2Int = function() return 0 end,
+            GetNW2Bool = function() return false end,
+            GetNW2Float = function() return 0 end,
+            GetNW2String = function() return "" end,
+            RunHook = function() end,
+        }, { __index = sw })
+
+        local elHookStatus = "none"
+        if isfunction(sw.Hook_ModifyElements) then
+            local okE, resE = pcall(sw.Hook_ModifyElements, fakeWep, activeEls)
+            if okE and istable(resE) then
+                for k, v in pairs(resE) do
+                    if v and not activeEls[k] then
+                        activeEls[k] = true
+                        activeElOrder[#activeElOrder + 1] = k
+                    end
+                end
+                elHookStatus = "ok"
+            else
+                elHookStatus = okE and "ok-nil" or ("err:" .. tostring(resE))
+            end
+        end
+
+        local activeEleTables = {}
+        local attPosMods = {}
+        local hiddenBones = {}
+        if istable(sw.HideBones) then
+            for _, bn in ipairs(sw.HideBones) do if isstring(bn) then hiddenBones[bn] = true end end
+        end
+        if istable(sw.AttachmentElements) then
+            for _, elName in ipairs(activeElOrder) do
+                local ae = sw.AttachmentElements[elName]
+                if istable(ae) then activeEleTables[#activeEleTables + 1] = ae end
+            end
+        end
+        for _, ae in ipairs(extraAttEleTables) do
+            activeEleTables[#activeEleTables + 1] = ae
+        end
+        for _, ae in ipairs(activeEleTables) do
+            if istable(ae.AttPosMods) then
+                for addr, mod in pairs(ae.AttPosMods) do
+                    if istable(mod) then attPosMods[addr] = mod end
+                end
+            end
+            if istable(ae.HideBones) then
+                for _, bn in ipairs(ae.HideBones) do if isstring(bn) then hiddenBones[bn] = true end end
+            end
+            if ae.Bodygroups then applyBodygroups(baseEnt, ae.Bodygroups) end
+            if ae.VMBodygroups then applyBodygroups(baseEnt, ae.VMBodygroups) end
+            if ae.Skin then baseEnt:SetSkin(tonumber(ae.Skin) or 0) end
+        end
+
+        local bgsBeforeHook = readBgStr(baseEnt)
+        local bgHookStatus = "none"
+        if isfunction(sw.Hook_ModifyBodygroups) then
+            local okB, errB = pcall(sw.Hook_ModifyBodygroups, fakeWep, { model = baseEnt, elements = activeEls })
+            bgHookStatus = okB and "ok" or ("err:" .. tostring(errB))
+        end
+        local bgsAfterHook = readBgStr(baseEnt)
+        -- У c_rpd.mdl (darsu_eft) в статичном кадре idle лента links.smd (BG[2]) свисает вертикальной палкой до пола —
+        -- прячем висящую ленту для иконки, но сам круглый бубен mag.smd (BG[3]) оставляем при вставленном магазине!
+        if string.find(string.lower(chosenMdl), "c_rpd.mdl", 1, true) then
+            baseEnt:SetBodygroup(2, 0)
+            baseEnt:SetBodygroup(3, magRemoved and 0 or 1)
+            bgsAfterHook = readBgStr(baseEnt)
+        end
+        if isfunction(sw.Hook_ModifySkin) then
+            pcall(sw.Hook_ModifySkin, fakeWep, { model = baseEnt, elements = activeEls })
+        end
+
+        -- Проход 2: строим плоский список деталей с точной математикой BuildSubAttachmentTree (sh_subatts.lua:104-147)
+        local drawList = {}
+        local function buildFlatSlots(slotList, defList, prefix, depth, pBone, pPos, pAng, pScale)
+            if depth > 5 or not istable(slotList) then return end
+            for i, sl in ipairs(slotList) do
+                if istable(sl) and not sl.Hidden and not sl.NoDraw then
+                    local defNode = istable(defList) and defList[i] or nil
+                    local catStr = istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or "")
+                    if not isSkipVisualSlot(catStr) then
+                        local path = prefix and (prefix .. "." .. i) or tostring(i)
+                        local defId = (defNode and isstring(defNode.Installed) and defNode.Installed ~= "") and defNode.Installed
+                            or ((isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil)
+                        local inst
+                        if depth == 0 and isMagSlot(catStr) then
+                            if magRemoved then inst = nil
+                            elseif magAttOverride and getAttTblSafe(magAttOverride) then inst = magAttOverride
+                            else inst = defId end
+                        else
+                            local ov = A.GetAtt and A.GetAtt(itemAtts, path) or nil
+                            if ov == false then inst = nil
+                            elseif isstring(ov) and ov ~= "" then inst = ov
+                            else inst = defId end
+                        end
+
+                        local attTbl = inst and getAttTblSafe(inst) or nil
+                        if attTbl then
+                            local sBone, sPos, sAng, sScale
+                            if depth == 0 then
+                                sBone = sl.Bone
+                                sPos = copyVec(sl.Pos)
+                                sAng = copyAng(sl.Ang)
+                                sScale = tonumber(sl.Scale) or 1
+                                local mod = attPosMods[i]
+                                if mod then
+                                    if mod.Bone then sBone = mod.Bone end
+                                    if mod.Pos then sPos = copyVec(mod.Pos) end
+                                    if mod.Ang then sAng = copyAng(mod.Ang) end
+                                    if mod.Scale then sScale = tonumber(mod.Scale) or sScale end
+                                end
+                            else
+                                -- ОФИЦИАЛЬНАЯ ФОРМУЛА ARC-9 sh_subatts.lua:108-147
+                                sBone = pBone
+                                sScale = (tonumber(sl.Scale) or 1) * (pScale or 1)
+                                local offAng = Angle(0, 0, 0)
+                                local fwd, upv, rgt = offAng:Forward(), offAng:Up(), offAng:Right()
+                                local negPAng = Angle(-pAng.p, -pAng.y, -pAng.r)
+                                fwd:Rotate(negPAng)
+                                upv:Rotate(negPAng)
+                                rgt:Rotate(negPAng)
+                                local sp = copyVec(sl.Pos) * sScale
+                                sPos = Vector(pPos.x, pPos.y, pPos.z)
+                                    + (fwd * -sp.x) + (rgt * -sp.y) + (upv * -sp.z)
+                                local subA = copyAng(sl.Ang)
+                                sAng = Angle(pAng.p + subA.p, pAng.y + subA.y, pAng.r + subA.r)
+                                sAng:Normalize()
+                            end
+
+                            if istable(attTbl.HideBones) then
+                                for _, bn in ipairs(attTbl.HideBones) do if isstring(bn) then hiddenBones[bn] = true end end
+                            end
+
+                            drawList[#drawList + 1] = {
+                                path = path,
+                                inst = inst,
+                                sl = sl,
+                                attTbl = attTbl,
+                                bone = sBone,
+                                pos = sPos,
+                                ang = sAng,
+                                scale = sScale,
+                            }
+
+                            if istable(attTbl.Attachments) and #attTbl.Attachments > 0 then
+                                local subDef = (defNode and defNode.Installed == inst and istable(defNode.SubAttachments)) and defNode.SubAttachments
+                                    or (istable(sl.SubAttachments) and sl.SubAttachments or nil)
+                                buildFlatSlots(attTbl.Attachments, subDef, path, depth + 1, sBone, sPos, sAng, sScale)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        buildFlatSlots(sw.Attachments, defTree, nil, 0, nil, nil, nil, 1)
+
+        local function getBaseBonePose(boneName)
+            if not isstring(boneName) or boneName == "" or not baseEnt.LookupBone then
+                return nil, nil
+            end
+            local bid = baseEnt:LookupBone(boneName)
+            if not bid or bid < 0 then return nil, nil end
+            if baseEnt.GetBoneMatrix then
+                local bm = baseEnt:GetBoneMatrix(bid)
+                if bm then
+                    local bp, ba = bm:GetTranslation(), bm:GetAngles()
+                    if bp and ba then return bp, ba end
+                end
+            end
+            if baseEnt.GetBonePosition then
+                local bp, ba = baseEnt:GetBonePosition(bid)
+                if bp and ba then return bp, ba end
+            end
+            return nil, nil
+        end
+
+        -- ОФИЦИАЛЬНАЯ ФОРМУЛА ARC-9 cl_model.lua:134-157 (GetAttachmentPos)
+        local function calcArc9WorldPose(boneName, slotPos, slotAng, slotScale, atttbl)
+            local bpos, bang = getBaseBonePose(boneName)
+            if not bpos or not bang then return nil, nil end
+
+            local apos, aang = LocalToWorld(Vector(slotPos.x, -slotPos.y, slotPos.z), bang, bpos, bang)
+            local finalAng = Angle(slotAng.p, slotAng.y, slotAng.r)
+            if atttbl and atttbl.ModelAngleOffset then
+                local ma = atttbl.ModelAngleOffset
+                finalAng.p = finalAng.p + (ma.p or 0)
+                finalAng.y = finalAng.y + (ma.y or 0)
+                finalAng.r = finalAng.r + (ma.r or 0)
+            end
+            aang:Set(bang)
+            aang:RotateAroundAxis(aang:Forward(), finalAng.r)
+            aang:RotateAroundAxis(aang:Right(),   finalAng.p)
+            aang:RotateAroundAxis(aang:Up(),      finalAng.y)
+
+            if atttbl and atttbl.ModelOffset then
+                local mo = atttbl.ModelOffset * (slotScale or 1)
+                apos = apos + aang:Forward() * mo.x + aang:Right() * mo.y + aang:Up() * mo.z
+            end
+            return apos, aang
+        end
+
+        local drawEnts = { baseEnt }
+        local poolIdx = 0
+        local dumpLines = {}
+
+        -- 1) Дополнительные модели из AttachmentElements (ele.Models)
+        for _, ae in ipairs(activeEleTables) do
+            if istable(ae.Models) then
+                for _, emSpec in ipairs(ae.Models) do
+                    if istable(emSpec) and isstring(emSpec.Model) and mdlExists(emSpec.Model) and poolIdx < 52 then
+                        poolIdx = poolIdx + 1
+                        local ent = getPoolEnt(poolIdx, emSpec.Model)
+                        if IsValid(ent) then
+                            if emSpec.Skin then ent:SetSkin(tonumber(emSpec.Skin) or 0) end
+                            if emSpec.Bodygroups then applyBodygroups(ent, emSpec.Bodygroups) end
+                            local scVec = emSpec.ScaleVector or (Vector(1, 1, 1) * (tonumber(emSpec.Scale) or 1))
+                            applyRenderScale(ent, scVec)
+                            if emSpec.BoneMerge and EF_BONEMERGE then
+                                ent:AddEffects(EF_BONEMERGE)
+                                ent:SetParent(baseEnt)
+                                drawEnts[#drawEnts + 1] = ent
+                            else
+                                local apos, aang = calcArc9WorldPose(emSpec.Bone, copyVec(emSpec.Pos), copyAng(emSpec.Ang), tonumber(emSpec.Scale) or 1, nil)
+                                if apos and aang then
+                                    ent:SetPos(apos); ent:SetAngles(aang)
+                                    if ent.SetRenderOrigin then ent:SetRenderOrigin(apos) end
+                                    if ent.SetRenderAngles then ent:SetRenderAngles(aang) end
+                                    if ent.InvalidateBoneCache then pcall(ent.InvalidateBoneCache, ent) end
+                                    if ent.SetupBones then pcall(ent.SetupBones, ent) end
+                                    drawEnts[#drawEnts + 1] = ent
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 2) Все модели установленных обвесов (и магазина!)
+        for _, node in ipairs(drawList) do
+            local attTbl = node.attTbl
+            local mdl = attTbl.Model
+            if attTbl.NoDraw then
+                dumpLines[#dumpLines + 1] = string.format("  [SKIP_NODRAW] %s (%s)", node.path, node.inst)
+            elseif hiddenBones[node.bone or -1] then
+                dumpLines[#dumpLines + 1] = string.format("  [HIDDEN_BONE] %s (%s) bone=%s", node.path, node.inst, tostring(node.bone))
+            elseif isstring(mdl) and mdl ~= "" then
+                if not mdlExists(mdl) then
+                    dumpLines[#dumpLines + 1] = string.format("  [NO_MDL_FILE] %s (%s) mdl=%s", node.path, node.inst, mdl)
+                elseif poolIdx < 56 then
+                    poolIdx = poolIdx + 1
+                    local ent = getPoolEnt(poolIdx, mdl)
+                    if IsValid(ent) then
+                        if attTbl.ModelSkin then ent:SetSkin(tonumber(attTbl.ModelSkin) or 0) end
+                        if attTbl.ModelBodygroups then applyBodygroups(ent, attTbl.ModelBodygroups) end
+                        if isstring(attTbl.ModelMaterial) and attTbl.ModelMaterial ~= "" then
+                            for si = 0, 4 do ent:SetSubMaterial(si, attTbl.ModelMaterial) end
+                        end
+                        if attTbl.RTScopeSubmatIndex then
+                            ent:SetSubMaterial(attTbl.RTScopeSubmatIndex, "vgui/black")
+                        end
+                        local sc = math.Clamp((tonumber(node.scale) or 1) * (tonumber(attTbl.Scale) or 1), 0.15, 3.0)
+                        applyRenderScale(ent, sc)
+
+                        if attTbl.BoneMerge and EF_BONEMERGE then
+                            if ent.SetRenderOrigin then ent:SetRenderOrigin(nil) end
+                            if ent.SetRenderAngles then ent:SetRenderAngles(nil) end
+                            ent:SetPos(bOrg); ent:SetAngles(bRot)
+                            ent:AddEffects(EF_BONEMERGE)
+                            ent:SetParent(baseEnt)
+                            if ent.InvalidateBoneCache then pcall(ent.InvalidateBoneCache, ent) end
+                            if ent.SetupBones then pcall(ent.SetupBones, ent) end
+                            drawEnts[#drawEnts + 1] = ent
+                            dumpLines[#dumpLines + 1] = string.format("  [BM] %s (%s) -> %s", node.path, node.inst, mdl)
+                        else
+                            local apos, aang = calcArc9WorldPose(node.bone, node.pos, node.ang, node.scale, attTbl)
+                            if apos and aang then
+                                ent:SetPos(apos); ent:SetAngles(aang)
+                                if ent.SetRenderOrigin then ent:SetRenderOrigin(apos) end
+                                if ent.SetRenderAngles then ent:SetRenderAngles(aang) end
+                                if ent.InvalidateBoneCache then pcall(ent.InvalidateBoneCache, ent) end
+                                if ent.SetupBones then pcall(ent.SetupBones, ent) end
+                                drawEnts[#drawEnts + 1] = ent
+                                dumpLines[#dumpLines + 1] = string.format("  [OK] %s (%s) bone=%s pos=%s -> apos=%s",
+                                    node.path, node.inst, tostring(node.bone), tostring(node.pos), tostring(apos))
+                            else
+                                dumpLines[#dumpLines + 1] = string.format("  [NO_BONE] %s (%s) bone=%s",
+                                    node.path, node.inst, tostring(node.bone))
+                            end
+                        end
+                    end
+                end
+            else
+                dumpLines[#dumpLines + 1] = string.format("  [EL_ONLY] %s (%s) bone=%s", node.path, node.inst, tostring(node.bone))
+            end
+        end
+        for _, sl in ipairs(skipDump) do dumpLines[#dumpLines + 1] = sl end
+        local bgStr = {}
+        local nbg = baseEnt.GetNumBodyGroups and baseEnt:GetNumBodyGroups() or 0
+        for b = 0, math.min(nbg - 1, 24) do
+            bgStr[#bgStr + 1] = tostring(baseEnt:GetBodygroup(b) or 0)
+        end
+        local seqNm = (baseEnt.GetSequence and baseEnt.GetSequenceName) and tostring(baseEnt:GetSequenceName(baseEnt:GetSequence())) or "?"
+
+        lastLiveDump[string.lower(cls)] = {
+            mdl = chosenMdl,
+            seq = seqNm,
+            bgs = bgsBeforeHook .. " -> " .. bgsAfterHook,
+            hooks = "el=" .. elHookStatus .. " bg=" .. bgHookStatus,
+            activeEls = activeElOrder,
+            lines = dumpLines,
+        }
+
+        -- Собираем габарит по всем успешно прикреплённым частям (используем только валидные позы!)
+        local bmin, bmax
+        local function expandPts(ent, isBoneMerged)
+            if not IsValid(ent) then return end
+            local lo, hi = ent:GetModelBounds()
+            if not lo or not hi or (hi - lo):LengthSqr() < 0.04 then return end
+            local pos = isBoneMerged and bOrg or ent:GetPos()
+            local ang = isBoneMerged and bRot or ent:GetAngles()
+            for _, x in ipairs({ lo.x, hi.x }) do
+                for _, y in ipairs({ lo.y, hi.y }) do
+                    for _, z in ipairs({ lo.z, hi.z }) do
+                        local wp = LocalToWorld(Vector(x, y, z), angle_zero, pos, ang)
+                        -- Предохранитель от единичного выброса/невидимой кости (>80 ед. от ствола)
+                        if (wp - bOrg):LengthSqr() <= 6400 then
+                            if not bmin then
+                                bmin = Vector(wp.x, wp.y, wp.z)
+                                bmax = Vector(wp.x, wp.y, wp.z)
+                            else
+                                if wp.x < bmin.x then bmin.x = wp.x end; if wp.y < bmin.y then bmin.y = wp.y end; if wp.z < bmin.z then bmin.z = wp.z end
+                                if wp.x > bmax.x then bmax.x = wp.x end; if wp.y > bmax.y then bmax.y = wp.y end; if wp.z > bmax.z then bmax.z = wp.z end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        for i, ent in ipairs(drawEnts) do
+            local isBM = (i > 1 and EF_BONEMERGE and ent:IsEffectActive(EF_BONEMERGE)) or false
+            expandPts(ent, isBM)
+        end
+        bmin = bmin or Vector(-10, -4, -4)
+        bmax = bmax or Vector(10, 4, 4)
+
+        return {
+            bmin = bmin,
+            bmax = bmax,
+            count = #drawEnts,
+            draw = function()
+                for _, ent in ipairs(drawEnts) do
+                    if IsValid(ent) then ent:DrawModel() end
+                end
+            end,
+        }
+    end
+
+    concommand.Add("zdf_live_icon_dump", function(_, _, args)
+        local flt = args and args[1] and string.lower(args[1]) or nil
+        print("===== ZDF LIVE ICON DUMP =====")
+        for cls, info in pairs(lastLiveDump) do
+            if not flt or string.find(cls, flt, 1, true) then
+                print("[" .. cls .. "] base=" .. tostring(info.mdl) .. " seq=" .. tostring(info.seq) .. " bgs=" .. tostring(info.bgs) .. " " .. tostring(info.hooks) .. " parts=" .. #info.lines)
+                for _, l in ipairs(info.lines) do print(l) end
+            end
+        end
+        print("===== END LIVE ICON DUMP =====")
+    end)
+
+    concommand.Add("zdf_bg_probe", function(_, _, args)
+        local flt = (args and args[1]) and string.lower(args[1]) or nil
+        print("===== ZDF BG PROBE =====")
+        for _, cls in ipairs({ "arc9_eft_mcx", "arc9_eft_rpd", "arc9_eft_ak12" }) do
+            if not flt or string.find(cls, flt, 1, true) then
+                local sw = weapons and weapons.Get and weapons.Get(cls)
+                local dmp = lastLiveDump[cls]
+                print("\n[" .. cls .. "] hasHookEl=" .. tostring(sw and isfunction(sw.Hook_ModifyElements))
+                    .. " hasHookBG=" .. tostring(sw and isfunction(sw.Hook_ModifyBodygroups))
+                    .. " defBG=" .. tostring(sw and sw.DefaultBodygroups)
+                    .. " live=" .. tostring(dmp and (dmp.bgs .. " " .. dmp.hooks) or "nil"))
+                if sw and isstring(sw.ViewModel) then
+                    local tmp = ClientsideModel(sw.ViewModel, RENDERGROUP_OTHER)
+                    if IsValid(tmp) then
+                        local bgs = tmp.GetBodyGroups and tmp:GetBodyGroups() or {}
+                        for _, bg in ipairs(bgs) do
+                            local sm = {}
+                            for sid, snm in pairs(bg.submodels or {}) do sm[#sm + 1] = tostring(sid) .. ":" .. tostring(snm) end
+                            table.sort(sm)
+                            print(string.format("  BG[%d] %s (%d): %s", bg.id or -1, tostring(bg.name), bg.num or 0, table.concat(sm, ", ")))
+                        end
+                        tmp:Remove()
+                    end
+                end
+                if dmp and dmp.activeEls then
+                    print("  activeEls: " .. table.concat(dmp.activeEls, ", "))
+                end
+                if sw and istable(sw.Attachments) then
+                    local function printDefSubs(node, path)
+                        if not istable(node) or not istable(node.SubAttachments) or #node.SubAttachments == 0 then return end
+                        for j, sn in ipairs(node.SubAttachments) do
+                            if istable(sn) then
+                                local sp = path .. "." .. j
+                                print(string.format("    DEF_SUB [%s] inst=%s", sp, tostring(sn.Installed)))
+                                printDefSubs(sn, sp)
+                            end
+                        end
+                    end
+                    for i, sl in ipairs(sw.Attachments) do
+                        if istable(sl) and isstring(sl.Installed) and sl.Installed ~= "" then
+                            printDefSubs(sl, tostring(i))
+                            local at = getAttTblSafe(sl.Installed)
+                            if at and istable(at.Attachments) and #at.Attachments > 0 then
+                                print(string.format("  SUBS of [%d] %s (%d):", i, sl.Installed, #at.Attachments))
+                                for j, sub in ipairs(at.Attachments) do
+                                    local sat = (istable(sub) and isstring(sub.Installed)) and getAttTblSafe(sub.Installed) or nil
+                                    print(string.format("    [%d.%d] cat=%s inst=%s hid=%s mdl=%s",
+                                        i, j,
+                                        istable(sub.Category) and table.concat(sub.Category, ",") or tostring(sub.Category),
+                                        tostring(sub.Installed),
+                                        tostring(sub.Hidden),
+                                        tostring(sat and sat.Model)))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        print("===== END BG PROBE =====")
+    end)
+
+    -- Диагностика родных функций иконок и реальной структуры ARC9 в текущей сборке GMod
+    concommand.Add("zdf_arc9_icon_probe", function(_, _, args)
+        print("===== ZDF ARC9 ICON PROBE =====")
+        if not ARC9 then print("ARC9 table: NIL"); return end
+        local aKeys = {}
+        for k, v in pairs(ARC9) do
+            local kl = string.lower(tostring(k))
+            if type(v) == "function" and (string.find(kl, "icon", 1, true) or string.find(kl, "model", 1, true) or string.find(kl, "att", 1, true) or string.find(kl, "draw", 1, true) or string.find(kl, "render", 1, true) or string.find(kl, "preset", 1, true) or string.find(kl, "bone", 1, true)) then
+                aKeys[#aKeys + 1] = tostring(k)
+            end
+        end
+        table.sort(aKeys)
+        print("ARC9 funcs (" .. #aKeys .. "): " .. table.concat(aKeys, ", "))
+
+        local ply = LocalPlayer()
+        local pr = (E.ClientState and E.ClientState.prof) or E.ClientProfile
+        local targetItems = {}
+        if IsValid(ply) and pr then
+            local function scan(g, gn)
+                if not g or not g.items then return end
+                for _, it in ipairs(g.items) do
+                    local d = E.GetDef and E.GetDef(it.id)
+                    if d and d.cat == "weapon" and not d.isGrenade then
+                        local cls = E.WeaponClassOf and E.WeaponClassOf(it.id) or d.cls
+                        if cls and A.GetWeaponBaseType and A.GetWeaponBaseType(cls) == "arc9" then
+                            targetItems[#targetItems + 1] = { gn = gn, it = it, cls = cls, name = d.name }
+                        end
+                    end
+                end
+            end
+            scan(pr.stash, "stash")
+            scan(pr.backpack, "backpack")
+            scan(pr.rig, "rig")
+        end
+
+        -- Всегда показываем методы arc9_base (иконки, модели, обвесы, бонмердж)
+        local baseSw = weapons.GetStored and weapons.GetStored("arc9_base") or weapons.Get("arc9_base")
+        if istable(baseSw) then
+            local bf = {}
+            for k, v in pairs(baseSw) do
+                local kl = string.lower(tostring(k))
+                if type(v) == "function" and (string.find(kl, "icon", 1, true) or string.find(kl, "draw", 1, true) or string.find(kl, "model", 1, true) or string.find(kl, "setup", 1, true) or string.find(kl, "att", 1, true) or string.find(kl, "spawn", 1, true) or string.find(kl, "bone", 1, true) or string.find(kl, "render", 1, true) or string.find(kl, "kill", 1, true)) then
+                    bf[#bf + 1] = tostring(k)
+                end
+            end
+            table.sort(bf)
+            print("arc9_base funcs (" .. #bf .. "): " .. table.concat(bf, ", "))
+        end
+        -- И проверяем наличие родных полей ARC9.Render* / SWEP icon
+        print("SWEP.DrawWeaponSelectionIcon=" .. tostring(baseSw and baseSw.DrawWeaponSelectionIcon ~= nil)
+            .. " | BuildAttachmentTree=" .. tostring(baseSw and baseSw.BuildAttachmentTree ~= nil)
+            .. " | DoDrawModel=" .. tostring(baseSw and baseSw.DoDrawModel ~= nil))
+
+        -- Если в схроне вдруг не нашлось, берём живые классы из weapons.GetList()
+        if #targetItems == 0 then
+            for _, w in ipairs(weapons.GetList() or {}) do
+                local cls = w and w.ClassName or ""
+                if string.find(cls, "arc9_eft_mcx", 1, true) or string.find(cls, "arc9_eft_rpd", 1, true) or string.find(cls, "arc9_eft_ak12", 1, true) or string.find(cls, "arc9_eft_vpo209", 1, true) then
+                    targetItems[#targetItems + 1] = { gn = "list", it = {}, cls = cls, name = w.PrintName or cls }
+                end
+            end
+        end
+
+        local wantCls = args and args[1] and string.lower(args[1]) or nil
+        local shown = 0
+        for _, rec in ipairs(targetItems) do
+            if not wantCls or string.find(string.lower(rec.cls), wantCls, 1, true) or string.find(string.lower(rec.name or ""), wantCls, 1, true) then
+                shown = shown + 1
+                if shown > 4 then break end
+                local sw = weapons.Get(rec.cls) or {}
+                print(string.format("\n--- [%s] %s (%s) ---", rec.gn, tostring(rec.name), rec.cls))
+                print("  VM=" .. tostring(sw.ViewModel) .. " | WM=" .. tostring(sw.WorldModel))
+                print("  DefaultBG=" .. tostring(sw.DefaultBodygroups) .. " | IconOff=" .. tostring(sw.Icon_Offset) .. " | WMOff=" .. tostring(sw.WorldModelOffset ~= nil))
+                print("  item.atts=" .. util.TableToJSON(rec.it.atts or {}))
+                print("  magRemoved=" .. tostring(rec.it.magRemoved) .. " | magItemId=" .. tostring(rec.it.magItemId))
+                local nSlots = istable(sw.Attachments) and #sw.Attachments or 0
+                print("  #sw.Attachments=" .. nSlots)
+                for i = 1, math.min(nSlots, 12) do
+                    local sl = sw.Attachments[i]
+                    if istable(sl) then
+                        local inst = (A.GetAtt and A.GetAtt(rec.it.atts or {}, tostring(i)))
+                        if inst == nil or inst == "" then inst = sl.Installed end
+                        local at = (isstring(inst) and ARC9.Attachments and ARC9.Attachments[inst]) or nil
+                        print(string.format("    [%d] cat=%s bone=%s pos=%s ang=%s sc=%s inst=%s | mdl=%s bm=%s mOff=%s mAng=%s",
+                            i,
+                            istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category),
+                            tostring(sl.Bone),
+                            tostring(sl.Pos),
+                            tostring(sl.Ang),
+                            tostring(sl.Scale),
+                            tostring(inst),
+                            tostring(at and at.Model),
+                            tostring((at and at.BoneMerge) or sl.BoneMerge),
+                            tostring(at and at.ModelOffset),
+                            tostring(at and at.ModelAngleOffset)
+                        ))
+                    end
+                end
+            end
+        end
+        print("===== END PROBE (found arc9 items=" .. #targetItems .. ") =====")
+    end)
+end

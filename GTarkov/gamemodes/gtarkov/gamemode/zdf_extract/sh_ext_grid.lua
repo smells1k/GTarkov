@@ -106,6 +106,7 @@ local function sanitizeInnerGrid(rawInner, containerId, usedUids, depth, ejected
                     medRes     = tonumber(r.medRes),
                     magAmmo    = r.magAmmo,
                     magCap     = tonumber(r.magCap),
+                    magItemId  = isstring(r.magItemId) and r.magItemId or nil,
                     clipAmmo   = r.clipAmmo,
                     magRemoved = r.magRemoved and true or nil,
                     atts       = istable(r.atts) and r.atts or nil,
@@ -164,10 +165,14 @@ function G.NewItem(id, amt, extra)
         it.magAmmo = math.Clamp(math.floor(ma), 0, cap)
     elseif def.cat == "weapon" and not def.isGrenade and def.tierKey ~= "melee" and def.tierKey ~= "utility" then
         if extra and extra.clipAmmo ~= nil then
-            it.clipAmmo = math.Clamp(math.floor(tonumber(extra.clipAmmo) or 0), 0, math.max(def.clipSize or 250, tonumber(extra.magCap) or 250))
+            local maxWithCh = math.max(def.clipSize or 250, tonumber(extra.magCap) or 250) + (def.isTube and 0 or 1)
+            it.clipAmmo = math.Clamp(math.floor(tonumber(extra.clipAmmo) or 0), 0, maxWithCh)
         end
         if extra and extra.magCap ~= nil then
             it.magCap = math.Clamp(math.floor(tonumber(extra.magCap) or 0), 1, 250)
+        end
+        if extra and isstring(extra.magItemId) and extra.magItemId ~= "" then
+            it.magItemId = extra.magItemId
         end
         if extra and extra.magRemoved then
             it.magRemoved = true
@@ -750,6 +755,7 @@ local function sanitizeItem(raw, inGrid, usedUids, ejectedOut)
         medRes     = tonumber(raw.medRes),
         magAmmo    = raw.magAmmo,
         magCap     = tonumber(raw.magCap),
+        magItemId  = isstring(raw.magItemId) and raw.magItemId or nil,
         clipAmmo   = raw.clipAmmo,
         magRemoved = raw.magRemoved and true or nil,
         atts       = istable(raw.atts) and raw.atts or nil,
@@ -834,6 +840,48 @@ function G.SanitizeProfile(raw)
             if isstring(k) and isnumber(v) and v > 0 then
                 prof.ammo[k] = math.Clamp(math.floor(v), 0, 999)
             end
+        end
+    end
+    -- Ручные бинды быстрого доступа [5–8] (строковые ключи "1".."4" -> uid предмета из карманов/разгрузки)
+    prof.hotbar = {}
+    if istable(raw.hotbar) then
+        for i = 1, 4 do
+            local key = tostring(i)
+            local u = raw.hotbar[key]
+            if not isstring(u) or u == "" then u = raw.hotbar[i] end
+            if isstring(u) and u ~= "" then
+                prof.hotbar[key] = u
+            end
+        end
+    end
+    -- Сохраняем точное состояние HP, конечностей, штрафов cap, переломов и таймеров эффектов (не сбрасывать в 440/440 при перезаходе!)
+    if tonumber(raw.hp) then prof.hp = math.max(1, math.floor(tonumber(raw.hp))) end
+    if tonumber(raw.maxHp) then prof.maxHp = math.max(1, math.floor(tonumber(raw.maxHp))) end
+    if istable(raw.thState) and istable(raw.thState.hp) then
+        local parts = { "head", "thorax", "stomach", "rarm", "larm", "rleg", "lleg" }
+        local thSnap = {
+            hp = {}, max = {}, cap = {}, cond = {},
+            pkLeft = math.max(0, tonumber(raw.thState.pkLeft) or 0),
+            concLeft = math.max(0, tonumber(raw.thState.concLeft) or 0),
+            poisonLeft = math.max(0, tonumber(raw.thState.poisonLeft) or 0),
+            toxin = (raw.thState.toxin == true) or nil,
+        }
+        for _, partName in ipairs(parts) do
+            if tonumber(raw.thState.hp[partName]) ~= nil then
+                thSnap.hp[partName] = math.max(0, tonumber(raw.thState.hp[partName]) or 0)
+            end
+            if istable(raw.thState.max) and tonumber(raw.thState.max[partName]) then
+                thSnap.max[partName] = math.max(1, tonumber(raw.thState.max[partName]))
+            end
+            if istable(raw.thState.cap) and tonumber(raw.thState.cap[partName]) then
+                thSnap.cap[partName] = math.Clamp(tonumber(raw.thState.cap[partName]), 0.1, 1)
+            end
+            if istable(raw.thState.cond) and tonumber(raw.thState.cond[partName]) ~= nil then
+                thSnap.cond[partName] = math.max(0, math.floor(tonumber(raw.thState.cond[partName]) or 0))
+            end
+        end
+        if next(thSnap.hp) ~= nil then
+            prof.thState = thSnap
         end
     end
     local pw = math.Clamp(E.CV.bunkerPockets:GetInt(), 2, 6)

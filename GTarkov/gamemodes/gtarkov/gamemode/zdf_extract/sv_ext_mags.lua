@@ -145,8 +145,8 @@ function E.CaptureWeaponClips(ply)
                     if eqIt.magRemoved then
                         -- Реальный патронник EFT: даже без магазина 1 патрон может оставаться в стволе!
                         eqIt.clipAmmo = math.Clamp(curClip, 0, 1)
-                    elseif wep._zdfSpawnClipLock and CurTime() < wep._zdfSpawnClipLock and curClip > (wep._zdfSpawnClipWant or 0) then
-                        -- SWEP сам досыпал патроны при Initialize/Deploy после выдачи — возвращаем сохранённое!
+                    elseif wep._zdfSpawnClipLock and CurTime() < wep._zdfSpawnClipLock and curClip ~= (wep._zdfSpawnClipWant or 0) then
+                        -- SWEP сам изменил Clip1 (досыпал в полный или срезал +1 в патроннике!) после выдачи — возвращаем сохранённое!
                         local want = math.max(0, math.floor(tonumber(wep._zdfSpawnClipWant) or 0))
                         wep:SetClip1(want)
                         eqIt.clipAmmo = want
@@ -157,6 +157,32 @@ function E.CaptureWeaponClips(ply)
             end
         end
     end
+end
+
+local function resolveLooseRoundId(realCal, fallbackBoxId)
+    if realCal and E.CALIBER_TO_ROUND and E.CALIBER_TO_ROUND[realCal] then
+        return E.CALIBER_TO_ROUND[realCal]
+    end
+    if fallbackBoxId and E.Items and E.Items[fallbackBoxId] and E.Items[fallbackBoxId].unpackTo then
+        return E.Items[fallbackBoxId].unpackTo
+    end
+    return fallbackBoxId or "round_9x19"
+end
+
+local function hasSealedCompatibleBox(prof, realCal, containers)
+    if not prof or not realCal or not E.CanUnpackFeedCaliber then return false end
+    for _, gn in ipairs(containers or {}) do
+        local g = G.GetContainer(prof, gn)
+        if g and g.items then
+            for _, it in ipairs(g.items) do
+                local d = E.GetDef(it.id)
+                if d and E.CanUnpackFeedCaliber(d, realCal) and (it.amt or 0) > 0 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function findCompatibleAmmoBoxes(prof, realCal, containers, preferredUid)
@@ -212,7 +238,11 @@ function E.StartMagPack(ply, magGridName, magUid, boxGridName, boxUid)
     local searchConts = inBunker and { "pockets", "rig", "backpack", "pouch", "stash" } or { "pockets", "rig", "backpack", "pouch" }
     local boxes = findCompatibleAmmoBoxes(prof, mDef.realCal, searchConts, boxUid)
     if #boxes == 0 then
-        E.Notify(ply, "Нет патронов калибра " .. mDef.realCal .. " для этого магазина!", "err")
+        if hasSealedCompatibleBox(prof, mDef.realCal, searchConts) then
+            E.Notify(ply, "Сначала распакуйте коробку с патронами " .. mDef.realCal .. " (ПКМ → Распаковать или двойной клик)!", "err")
+        else
+            E.Notify(ply, "Нет одиночных патронов калибра " .. mDef.realCal .. " для этого магазина!", "err")
+        end
         return false
     end
 
@@ -325,7 +355,7 @@ function E.UnloadMag(ply, magGridName, magUid, amount)
 
     local req = math.floor(tonumber(amount) or 0)
     local pull = (req > 0) and math.min(cur, req) or cur
-    local boxId = (mDef and mDef.boxId) or E.CALIBER_TO_BOX[mDef and mDef.realCal or "9×19"] or "ammo_9x19"
+    local boxId = resolveLooseRoundId(mDef and mDef.realCal, (mDef and mDef.boxId) or E.CALIBER_TO_BOX[mDef and mDef.realCal or "9×19"] or "ammo_9x19")
     local order = E.IsSafeHub(ply) and { "stash", "backpack", "rig", "pockets" } or { "backpack", "rig", "pockets" }
     if not tryAddAmmoStack(prof, boxId, pull, order) then
         E.Notify(ply, "Нет места для выгруженных патронов!", "err")
@@ -384,7 +414,7 @@ function E.UnloadWeapon(ply, srcName, uid, isSlot, slotId)
     -- 1) Трубчатые дробовики/револьверы: выгружаем патроны напрямую в коробку
     if wDef.isTube then
         if curAmmo <= 0 then E.Notify(ply, "Оружие уже пусто."); return false end
-        local boxId = E.CALIBER_TO_BOX[wDef.realCal or "12×70"] or "ammo_12x70"
+        local boxId = resolveLooseRoundId(wDef.realCal, E.CALIBER_TO_BOX[wDef.realCal or "12×70"] or "ammo_12x70")
         local order = E.IsSafeHub(ply) and { "stash", "backpack", "rig", "pockets" } or { "rig", "pockets", "backpack" }
         if not tryAddAmmoStack(prof, boxId, curAmmo, order) then
             E.Notify(ply, "Нет места для выгруженных патронов!", "err")
@@ -517,7 +547,11 @@ local function handleRealReload(ply, dropOld)
         local boxes = findCompatibleAmmoBoxes(prof, def.realCal, { "pockets", "rig" }, nil)
         if #boxes == 0 then
             ply:EmitSound("weapons/clipempty_pistol.wav", 60, 100, 0.7)
-            E.Notify(ply, "Нет патронов " .. def.realCal .. " в разгрузке/карманах!", "err")
+            if hasSealedCompatibleBox(prof, def.realCal, { "pockets", "rig" }) then
+                E.Notify(ply, "Сначала распакуйте коробку " .. def.realCal .. " (ПКМ → Распаковать или двойной клик)!", "err")
+            else
+                E.Notify(ply, "Нет одиночных патронов " .. def.realCal .. " в разгрузке/карманах!", "err")
+            end
             return
         end
         local loaded = 0
@@ -872,9 +906,13 @@ function E.InsertMagIntoWeapon(ply, magGridName, magUid, slotId)
             playedReload = true
         else
             equippedWep:SetClip1(targetTotal)
+            equippedWep._zdfSpawnClipWant = targetTotal
+            equippedWep._zdfSpawnClipLock = CurTime() + 1.0
             timer.Simple(0.18, function()
                 if IsValid(equippedWep) and not eqIt.magRemoved and not (E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == equippedWep) then
-                    equippedWep:SetClip1(targetTotal)
+                    if equippedWep:Clip1() ~= targetTotal then
+                        equippedWep:SetClip1(targetTotal)
+                    end
                 end
             end)
             if aid and aid >= 0 then ply:SetAmmo(0, aid) end
@@ -967,7 +1005,7 @@ function E.ChamberAction(ply, srcName, uid, isSlot, slotId, action)
             E.Notify(ply, "Сначала снимите магазин, чтобы полностью разрядить патронник!", "err")
             return false
         end
-        local boxId = (E.CALIBER_TO_BOX and E.CALIBER_TO_BOX[realCal]) or "ammo_556x45"
+        local boxId = resolveLooseRoundId(realCal, (E.CALIBER_TO_BOX and E.CALIBER_TO_BOX[realCal]) or "ammo_556x45")
         if not tryAddAmmoStack(prof, boxId, 1, order) then
             E.Notify(ply, "Нет места для извлечённого патрона!", "err")
             return false
@@ -990,7 +1028,11 @@ function E.ChamberAction(ply, srcName, uid, isSlot, slotId, action)
         end
         local boxes = findCompatibleAmmoBoxes(prof, realCal, order, nil)
         if not boxes or #boxes == 0 then
-            E.Notify(ply, "Нет патронов калибра " .. realCal .. "!", "err")
+            if hasSealedCompatibleBox(prof, realCal, order) then
+                E.Notify(ply, "Сначала распакуйте коробку с патронами " .. realCal .. " (ПКМ → Распаковать или двойной клик)!", "err")
+            else
+                E.Notify(ply, "Нет одиночных патронов калибра " .. realCal .. "!", "err")
+            end
             return false
         end
         local bx = boxes[1]
@@ -998,6 +1040,8 @@ function E.ChamberAction(ply, srcName, uid, isSlot, slotId, action)
         if bx.item.amt <= 0 then G.RemoveItem(bx.grid, bx.item.uid) end
         wIt.clipAmmo = 1
         if IsValid(equippedWep) then
+            equippedWep._zdfSpawnClipLock = nil
+            equippedWep._zdfSpawnClipWant = nil
             equippedWep:SetClip1(1)
             local aid = resolveWeaponAmmoId(equippedWep)
             if aid and aid >= 0 then ply:SetAmmo(0, aid) end

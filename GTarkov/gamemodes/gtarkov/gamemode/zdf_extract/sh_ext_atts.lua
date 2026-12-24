@@ -444,7 +444,7 @@ function A.GetWeaponSlots(cls, itemAtts)
 
     if btype == "arc9" and ARC9 and istable(ARC9.Attachments) then
         local function walkSlots(slotList, prefix, depth)
-            if depth > 2 or not istable(slotList) then return end
+            if depth > 4 or not istable(slotList) then return end
             for i, sl in ipairs(slotList) do
                 if istable(sl) and not sl.Hidden then
                     local cats = catSet(sl.Category)
@@ -723,10 +723,11 @@ function A.BuildCompatMatcher(item)
         }
     end
 
-    -- 2. Навели на ОБВЕС -> ищем всё совместимое оружие (с учётом его текущих item.atts!)
+    -- 2. Навели на ОБВЕС/КРЕПЛЕНИЕ -> ищем всё совместимое оружие + дочерние/родительские крепления ARC9!
     if A.IsAttItem(item.id) then
         local info = buildAttBaseInfo(item.id)
         if not info then return nil end
+        local selfSubCats = (info.baseType == "arc9") and A.GetAttSubSlotInfo(item.id) or nil
         local memo = {}
         return {
             mode = "att",
@@ -734,40 +735,108 @@ function A.BuildCompatMatcher(item)
             srcId = item.id,
             matches = function(other)
                 if not istable(other) or not isstring(other.id) then return false end
-                if not (E.IsWeaponItem and E.IsWeaponItem(other.id)) then return false end
-                local key = other.uid or other.id
-                -- Если у ствола нет уникального uid (товар у торговца) — кэш по id, иначе по uid + сигнатуре atts
-                if istable(other.atts) and not table.IsEmpty(other.atts) then
-                    local parts = {}
-                    for k, v in pairs(other.atts) do parts[#parts + 1] = tostring(k) .. "=" .. tostring(v) end
-                    table.sort(parts)
-                    key = key .. "|" .. table.concat(parts, ";")
-                end
-                local cached = memo[key]
-                if cached ~= nil then return cached end
-                local cls = E.WeaponClassOf(other.id)
-                local btype = A.GetWeaponBaseType(cls)
-                local ok = false
-                if btype == info.baseType then
-                    local slots = A.GetWeaponSlots(cls, other.atts)
-                    for _, sl in ipairs(slots) do
-                        if info.baseType == "arc9" then
-                            for sc in pairs(sl.cats or {}) do
-                                if info.cats[sc] then ok = true; break end
+                if other.uid and item.uid and other.uid == item.uid then return false end
+
+                -- 2a) Совместимое оружие (с учётом его текущих item.atts!)
+                if E.IsWeaponItem and E.IsWeaponItem(other.id) then
+                    local key = "W|" .. (other.uid or other.id)
+                    if istable(other.atts) and not table.IsEmpty(other.atts) then
+                        local parts = {}
+                        for k, v in pairs(other.atts) do parts[#parts + 1] = tostring(k) .. "=" .. tostring(v) end
+                        table.sort(parts)
+                        key = key .. "|" .. table.concat(parts, ";")
+                    end
+                    local cached = memo[key]
+                    if cached ~= nil then return cached end
+                    local cls = E.WeaponClassOf(other.id)
+                    local btype = A.GetWeaponBaseType(cls)
+                    local ok = false
+                    if btype == info.baseType then
+                        local slots = A.GetWeaponSlots(cls, other.atts)
+                        for _, sl in ipairs(slots) do
+                            if info.baseType == "arc9" then
+                                for sc in pairs(sl.cats or {}) do
+                                    if info.cats[sc] then ok = true; break end
+                                end
+                            else
+                                for _, aid in ipairs(sl.allowedList or {}) do
+                                    if aid == info.attId then ok = true; break end
+                                end
                             end
-                        else
-                            for _, aid in ipairs(sl.allowedList or {}) do
-                                if aid == info.attId then ok = true; break end
+                            if ok then break end
+                        end
+                    end
+                    memo[key] = ok
+                    return ok
+                end
+
+                -- 2b) Крепление ↔ навес (ARC9):
+                --  • Если навели на КРЕПЛЕНИЕ -> подсвечиваем обвесы, влезающие в его подслоты!
+                --  • Если навели на ОБВЕС -> подсвечиваем крепления, чьи подслоты принимают этот обвес!
+                if info.baseType == "arc9" and A.IsAttItem(other.id) and other.id ~= item.id then
+                    local key = "A|" .. other.id
+                    local cached = memo[key]
+                    if cached ~= nil then return cached end
+                    local ok = false
+                    local oinfo = buildAttBaseInfo(other.id)
+                    if oinfo and oinfo.baseType == "arc9" then
+                        if selfSubCats then
+                            for oc in pairs(oinfo.cats or {}) do
+                                if selfSubCats[oc] then ok = true; break end
                             end
                         end
-                        if ok then break end
+                        if not ok then
+                            local otherSubCats = A.GetAttSubSlotInfo(other.id)
+                            if otherSubCats then
+                                for ic in pairs(info.cats or {}) do
+                                    if otherSubCats[ic] then ok = true; break end
+                                end
+                            end
+                        end
                     end
+                    memo[key] = ok
+                    return ok
                 end
-                memo[key] = ok
-                return ok
+
+                return false
             end,
         }
     end
 
     return nil
+end
+
+-- Возвращает (subCatsSet, labelsList) — какие категории и слоты открывает крепление/цевьё/кронштейн ARC9
+function A.GetAttSubSlotInfo(itemId)
+    if not A.IsAttItem or not A.IsAttItem(itemId) then return nil, nil end
+    local btype, aid = A.ParseItemId(itemId)
+    if btype ~= "arc9" or not (ARC9 and istable(ARC9.Attachments)) then return nil, nil end
+    local raw = ARC9.Attachments[aid]
+    if not raw or not istable(raw.Attachments) or #raw.Attachments == 0 then return nil, nil end
+    local subCats, labels, seenLbl = {}, {}, {}
+    local foundAny = false
+    for i, sl in ipairs(raw.Attachments) do
+        if istable(sl) and not sl.Hidden then
+            local catStr = istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or "")
+            local cl = string.lower(catStr)
+            local skip = string.find(cl, "universal_camo", 1, true)
+                or string.find(cl, "charm", 1, true)
+                or string.find(cl, "sticker", 1, true)
+                or string.find(cl, "cosmetic", 1, true)
+                or string.find(cl, "_mag", 1, true)
+                or string.find(cl, "mag_", 1, true)
+                or string.find(cl, "ammo", 1, true)
+            if not skip then
+                local cs = catSet(sl.Category)
+                for k in pairs(cs) do subCats[k] = true; foundAny = true end
+                local lbl = tostring(sl.PrintName or A.FriendlySlotName(catStr, i) or "Слот")
+                if lbl ~= "" and not seenLbl[lbl] then
+                    seenLbl[lbl] = true
+                    labels[#labels + 1] = lbl
+                end
+            end
+        end
+    end
+    if not foundAny then return nil, nil end
+    return subCats, labels
 end

@@ -99,6 +99,7 @@ local MAT = {
     StatHBleed  = Material("zdf_extract/icons/eft_stat_hbleed.png", "smooth"),
     StatFrac    = Material("zdf_extract/icons/eft_stat_fracture.png", "smooth"),
     StatPain    = Material("zdf_extract/icons/eft_stat_pain.png", "smooth"),
+    THIcons     = {},
 }
 
 local SIL = {}
@@ -470,6 +471,7 @@ end
 local function RemoveBakeEnt()
     if IsValid(bakeEnt) then bakeEnt:Remove() end
     bakeEnt = nil
+    if E.LiveIcons and E.LiveIcons.Cleanup then E.LiveIcons.Cleanup() end
 end
 
 local function ClearModelCache()
@@ -590,24 +592,40 @@ end
 local function BakeSingleModel(entry)
     local key, def, isRot = entry.key, entry.def, entry.isRot
     if rtMatCache[key] ~= nil then return end
-    if not def or not def.model or def.model == "" then rtMatCache[key] = false; return end
-    if modelValidCache[def.model] == nil then
-        modelValidCache[def.model] = (not file or not file.Exists or file.Exists(def.model, "GAME")) and true or false
+    if not def or (not entry.liveArc9 and (not def.model or def.model == "")) then rtMatCache[key] = false; return end
+    if not entry.liveArc9 then
+        if modelValidCache[def.model] == nil then
+            modelValidCache[def.model] = (not file or not file.Exists or file.Exists(def.model, "GAME")) and true or false
+        end
+        if modelValidCache[def.model] == false then rtMatCache[key] = false; return end
     end
-    if modelValidCache[def.model] == false then rtMatCache[key] = false; return end
 
+    local startMdl = (def.model and def.model ~= "") and def.model or "models/error.mdl"
     if not IsValid(bakeEnt) then
-        bakeEnt = ClientsideModel(def.model, RENDERGROUP_OTHER)
+        bakeEnt = ClientsideModel(startMdl, RENDERGROUP_OTHER)
         if not IsValid(bakeEnt) then rtMatCache[key] = false; return end
         bakeEnt:SetNoDraw(true)
-    else
-        bakeEnt:SetModel(def.model)
+    elseif not entry.liveArc9 then
+        bakeEnt:SetModel(startMdl)
     end
     local em = bakeEnt.GetModel and string.lower(bakeEnt:GetModel() or "") or ""
-    if em == "models/error.mdl" or em == "" then
+    if not entry.liveArc9 and (em == "models/error.mdl" or em == "") then
         modelValidCache[def.model] = false
         rtMatCache[key] = false
         return
+    end
+
+    -- Живая 3D-сборка ARC9 EFT со всеми установленными обвесами и состоянием магазина!
+    local liveAsm = nil
+    if entry.liveArc9 and E.LiveIcons and E.LiveIcons.PrepareArc9Assembly then
+        local cls = E.WeaponClassOf and E.WeaponClassOf(entry.itemId) or def.cls
+        local baseAng = isRot and Angle(90, 0, 0) or Angle(0, 0, 0)
+        liveAsm = E.LiveIcons.PrepareArc9Assembly(cls, entry.item, bakeEnt, Vector(0, 0, 0), baseAng, def.model)
+        if not liveAsm then
+            -- Откат на обычную одиночную модель, если сборка не удалась
+            if not def.model or def.model == "" then rtMatCache[key] = false; return end
+            bakeEnt:SetModel(def.model)
+        end
     end
 
     local mdlLower = string.lower(def.model)
@@ -624,9 +642,17 @@ local function BakeSingleModel(entry)
     local isWeapon3D = (def.cat == "weapon" and not def.isGrenade)
     -- Для оружия НЕ берём util.GetModelMeshes: у w_*.mdl (CS:S / ValveBiped) вершины в bind-pose повёрнуты на 90° относительно DrawModel()!
     -- Для магазинов/снаряжения/прочих предметов оставляем плотные вершины меша.
-    local samp = (not isWeapon3D) and GetMeshSamples(def.model, tag) or nil
+    local samp = (not isWeapon3D and not liveAsm) and GetMeshSamples(def.model, tag) or nil
     local baseMins, baseMaxs, samplePts
-    if samp then
+    if liveAsm then
+        baseMins, baseMaxs = liveAsm.bmin, liveAsm.bmax
+        samplePts = {
+            Vector(baseMins.x, baseMins.y, baseMins.z), Vector(baseMaxs.x, baseMins.y, baseMins.z),
+            Vector(baseMins.x, baseMaxs.y, baseMins.z), Vector(baseMaxs.x, baseMaxs.y, baseMins.z),
+            Vector(baseMins.x, baseMins.y, baseMaxs.z), Vector(baseMaxs.x, baseMins.y, baseMaxs.z),
+            Vector(baseMins.x, baseMaxs.y, baseMaxs.z), Vector(baseMaxs.x, baseMaxs.y, baseMaxs.z),
+        }
+    elseif samp then
         baseMins, baseMaxs, samplePts = samp.bmin, samp.bmax, samp.pts
     else
         baseMins, baseMaxs = bakeEnt:GetModelBounds()
@@ -686,12 +712,13 @@ local function BakeSingleModel(entry)
     end
 
     -- Поворачиваем РЕАЛЬНЫЕ вершины меша и считаем точный габарит в плоскости камеры!
+    -- (Для liveAsm габарит уже в мировых координатах с учётом baseAng!)
     local rotPts = {}
     local rmin, rmax
     for i = 1, #samplePts do
         local p = samplePts[i]
         local v = Vector(p.x, p.y, p.z)
-        v:Rotate(chosenAng)
+        if not liveAsm then v:Rotate(chosenAng) end
         rotPts[i] = v
         if not rmin then
             rmin = Vector(v.x, v.y, v.z); rmax = Vector(v.x, v.y, v.z)
@@ -782,27 +809,29 @@ local function BakeSingleModel(entry)
         RT_SIZE_NO_CHANGE, MATERIAL_RT_DEPTH_SEPARATE, flags, 0, IMAGE_FORMAT_RGBA8888)
     if not rt then rtMatCache[key] = false; return end
 
-    bakeEnt:SetPos(Vector(0, 0, 0))
-    bakeEnt:SetAngles(chosenAng)
-    bakeEnt:SetColor(color_white)
-    if bakeEnt.SetupBones then pcall(bakeEnt.SetupBones, bakeEnt) end
+    if not liveAsm then
+        bakeEnt:SetPos(Vector(0, 0, 0))
+        bakeEnt:SetAngles(chosenAng)
+        bakeEnt:SetColor(color_white)
+        if bakeEnt.SetupBones then pcall(bakeEnt.SetupBones, bakeEnt) end
+    end
 
     local isMagMdl = (def.cat == "mag")
     local function drawPass(cr, cg, cb, cPos, cAng, cCtr)
         render.Clear(cr, cg, cb, 255, true, true)
         render.ClearDepth()
-        cam.Start3D(cPos, cAng, fov, 0, 0, rtW, rtH, 0.5, 512)
+        cam.Start3D(cPos, cAng, fov, 0, 0, rtW, rtH, 0.5, 1024)
             render.SuppressEngineLighting(true)
             render.SetLightingOrigin(cCtr)
-            if isMagMdl then
-                -- Усиленная студийная подсветка, чтобы тёмный воронёный металл магазинов хорошо читался
-                render.ResetModelLighting(0.95, 0.96, 0.98)
-                render.SetModelLighting(BOX_TOP,    1.25, 1.25, 1.22)
-                render.SetModelLighting(BOX_BOTTOM, 0.85, 0.87, 0.90)
-                render.SetModelLighting(BOX_FRONT,  1.25, 1.25, 1.25)
-                render.SetModelLighting(BOX_BACK,   1.05, 1.08, 1.10)
-                render.SetModelLighting(BOX_LEFT,   1.05, 1.08, 1.12)
-                render.SetModelLighting(BOX_RIGHT,  1.05, 1.08, 1.12)
+            if isMagMdl or liveAsm then
+                -- Усиленная студийная подсветка, чтобы тёмный воронёный металл магазинов и ARC9 EFT стволов чётко читался
+                render.ResetModelLighting(1.05, 1.07, 1.09)
+                render.SetModelLighting(BOX_TOP,    1.35, 1.35, 1.32)
+                render.SetModelLighting(BOX_BOTTOM, 0.90, 0.92, 0.95)
+                render.SetModelLighting(BOX_FRONT,  1.32, 1.32, 1.32)
+                render.SetModelLighting(BOX_BACK,   1.12, 1.15, 1.18)
+                render.SetModelLighting(BOX_LEFT,   1.12, 1.15, 1.18)
+                render.SetModelLighting(BOX_RIGHT,  1.12, 1.15, 1.18)
             else
                 render.ResetModelLighting(0.88, 0.90, 0.89)
                 render.SetModelLighting(BOX_TOP,    1.00, 1.00, 0.98)
@@ -816,7 +845,11 @@ local function BakeSingleModel(entry)
             render.SetBlend(1)
             -- Запрещаем DX9-шейдерам ($phong/$envmapmask) перезаписывать альфа-канал RT нулём!
             if render.OverrideAlphaWriteEnable then render.OverrideAlphaWriteEnable(true, false) end
-            bakeEnt:DrawModel()
+            if liveAsm and liveAsm.draw then
+                liveAsm.draw()
+            else
+                bakeEnt:DrawModel()
+            end
             if render.OverrideAlphaWriteEnable then render.OverrideAlphaWriteEnable(false) end
             render.SuppressEngineLighting(false)
         cam.End3D()
@@ -824,17 +857,18 @@ local function BakeSingleModel(entry)
 
     -- 2D пиксельный авто-зум (один раз при запекании!):
     -- проход 1 на хром-ключе (255,0,255) -> реальный bbox пикселей -> доводка ровно до 84% ячейки!
-    local function scanChromaBBox()
+    local function scanChromaBBox(fine)
         render.CapturePixels()
-        local stepX = math.max(2, math.floor(rtW / 44))
-        local stepY = math.max(2, math.floor(rtH / 44))
+        local stepX = fine and 2 or math.max(2, math.floor(rtW / 44))
+        local stepY = fine and 2 or math.max(2, math.floor(rtH / 44))
+        local diffMin = (liveAsm and fine) and 56 or 36
         local minX, maxX, minY, maxY
         for py = 0, rtH - 1, stepY do
             for px = 0, rtW - 1, stepX do
                 local pr, pg, pb = render.ReadPixel(px, py)
                 if pr and pg and pb then
                     local diff = math.abs(pr - 255) + pg + math.abs(pb - 255)
-                    if diff > 36 then
+                    if diff > diffMin then
                         if not minX or px < minX then minX = px end
                         if not maxX or px > maxX then maxX = px end
                         if not minY or py < minY then minY = py end
@@ -852,62 +886,112 @@ local function BakeSingleModel(entry)
     local ok = pcall(function()
         render.PushRenderTarget(rt)
         pushed = true
-        -- Для 3D-оружия (CS:S и любые w_*.mdl) автоматически сравниваем два боковых ракурса по реальным пикселям,
-        -- чтобы ни один ствол или нож гарантированно не оказался повёрнутым дулом/лезвием прямо в камеру!
-        if isWeapon3D then
-            local rad = math.max(rSize:Length() * 0.5, 1.0)
-            local probeDist = rad / (math.min(tv, th) * 0.80) + rad + 1.0
-            local bestDir, bestArea = dir, -1
-            for _, cand in ipairs({ Vector(0, 1, 0.08), Vector(1, 0, 0.08) }) do
-                local dT = Vector(cand.x, cand.y, cand.z); dT:Normalize()
-                local pPos = center + dT * probeDist
-                drawPass(255, 0, 255, pPos, (center - pPos):Angle(), center)
-                local ax0, ax1, ay0, ay1 = scanChromaBBox()
-                local area = (ax0 and ax1 and ay0 and ay1) and ((ax1 - ax0 + 1) * (ay1 - ay0 + 1)) or 0
-                if area > bestArea then
-                    bestArea = area
-                    bestDir = cand
-                end
+        if liveAsm then
+            -- Чистый левый профиль Vector(0, 1, 0.02): дуло всегда смотрит влево, как у всех MW/EFT иконок!
+            -- Точная 6-итерационная пиксельная доводка дальности (по умолчанию 92% по ширине, 88% по высоте).
+            local bestDir = isRot and Vector(0, 1, 0.02) or ((sx >= sy * 0.9) and Vector(0, 1, 0.02) or Vector(-1, 0, 0.02))
+            local rad = math.max(rSize:Length() * 0.5, 14.0)
+            local pDist = math.Clamp(rad * 2.2, 85.0, 220.0)
+            local targetW = (E.LiveIcons and E.LiveIcons.GetFill and E.LiveIcons.GetFill()) or 0.92
+            local targetH = math.Clamp(targetW - 0.04, 0.66, 0.92)
+            if isRot then
+                targetW, targetH = targetH, targetW
             end
             dir, right, up, center, projW, projH, frontDepth = computeViewForDir(bestDir)
-            dist = math.max((projH * 0.5) / (tv * fill), (projW * 0.5) / (th * fill)) + frontDepth + 0.35
-            camPos = center + dir * math.max(dist, 1.5)
-            camAng = (center - camPos):Angle()
-            finalPos, finalAng, finalCtr = camPos, camAng, center
-        end
-        -- Проход 1: замер по реальным пикселям на хром-ключе
-        drawPass(255, 0, 255, camPos, camAng, center)
-        local x0, x1, y0, y1 = scanChromaBBox()
-        if not x0 then
-            -- Если вдруг модель была обрезана/вне кадра -> отступаем в 3× и меряем снова
-            local farDist = math.max(dist * 3.0, 24)
-            local farPos = center + dir * farDist
-            drawPass(255, 0, 255, farPos, (center - farPos):Angle(), center)
-            x0, x1, y0, y1 = scanChromaBBox()
-            if x0 then dist = farDist; camPos = farPos end
-        end
-        if x0 and x1 and y0 and y1 then
-            local occW = math.max(0.02, (x1 - x0) / rtW)
-            local occH = math.max(0.02, (y1 - y0) / rtH)
-            if occW < 0.95 or occH < 0.95 then
-                local cxF = ((x0 + x1) * 0.5) / rtW
-                local cyF = ((y0 + y1) * 0.5) / rtH
-                local curOcc = math.max(occW, occH)
-                local effD = math.max(1.0, dist - frontDepth)
-                local shiftR = (cxF - 0.5) * 2 * effD * th
-                local shiftU = (0.5 - cyF) * 2 * effD * tv
-                finalCtr = center + right * shiftR + up * shiftU
-                local targetOcc = (def.cat == "mag" or isMwAttachMdl) and 0.84 or 0.82
-                local zoom = math.Clamp(targetOcc / curOcc, 0.30, 8.5)
-                local newDist = math.max(1.2, effD / zoom + frontDepth)
-                finalPos = finalCtr + dir * newDist
-                finalAng = (finalCtr - finalPos):Angle()
-                statStr = string.format("occ=%.2fx%.2f zoom=%.2f rt=%dx%d", occW, occH, zoom, rtW, rtH)
-            else
-                statStr = string.format("skip-bg occ=%.2fx%.2f rt=%dx%d", occW, occH, rtW, rtH)
+            local curCtr = center
+            local curDist = pDist
+            local curPos = curCtr + dir * curDist
+            local curAng = (curCtr - curPos):Angle()
+            for iter = 1, 6 do
+                drawPass(255, 0, 255, curPos, curAng, curCtr)
+                local x0, x1, y0, y1 = scanChromaBBox(iter >= 2)
+                if not x0 then
+                    curDist = math.min(curDist * 1.75, 650.0)
+                    curPos = curCtr + dir * curDist
+                    curAng = (curCtr - curPos):Angle()
+                    statStr = string.format("live-miss%d d=%.0f", iter, curDist)
+                else
+                    local touchesEdge = (x0 <= 1 or x1 >= rtW - 2 or y0 <= 1 or y1 >= rtH - 2)
+                    local occW = math.max(0.02, (x1 - x0 + 1) / rtW)
+                    local occH = math.max(0.02, (y1 - y0 + 1) / rtH)
+                    local cxF = ((x0 + x1) * 0.5) / rtW
+                    local cyF = ((y0 + y1) * 0.5) / rtH
+                    local shiftR = (cxF - 0.5) * 2 * curDist * th
+                    local shiftU = (0.5 - cyF) * 2 * curDist * tv
+                    curCtr = curCtr + right * shiftR + up * shiftU
+                    if touchesEdge then
+                        curDist = math.min(curDist * 1.35, 650.0)
+                    else
+                        local zoom = math.Clamp(math.min(targetW / occW, targetH / occH), 0.25, 8.0)
+                        curDist = math.Clamp(curDist / zoom, 6.0, 650.0)
+                    end
+                    curPos = curCtr + dir * curDist
+                    curAng = (curCtr - curPos):Angle()
+                    statStr = string.format("live%d occ=%.2fx%.2f d=%.0f%s", iter, occW, occH, curDist, touchesEdge and " EDGE" or "")
+                    if not touchesEdge and math.abs(math.max(occW / targetW, occH / targetH) - 1.0) < 0.035
+                        and math.abs(cxF - 0.5) < 0.02 and math.abs(cyF - 0.5) < 0.02 then
+                        break
+                    end
+                end
             end
+            finalPos, finalAng, finalCtr = curPos, curAng, curCtr
         else
-            statStr = string.format("no-px rt=%dx%d", rtW, rtH)
+            -- Для 3D-оружия (CS:S и любые w_*.mdl) автоматически сравниваем два боковых ракурса по реальным пикселям,
+            -- чтобы ни один ствол или нож гарантированно не оказался повёрнутым дулом/лезвием прямо в камеру!
+            if isWeapon3D then
+                local rad = math.max(rSize:Length() * 0.5, 1.0)
+                local probeDist = rad / (math.min(tv, th) * 0.80) + rad + 1.0
+                local bestDir, bestArea = dir, -1
+                for _, cand in ipairs({ Vector(0, 1, 0.08), Vector(1, 0, 0.08) }) do
+                    local dT = Vector(cand.x, cand.y, cand.z); dT:Normalize()
+                    local pPos = center + dT * probeDist
+                    drawPass(255, 0, 255, pPos, (center - pPos):Angle(), center)
+                    local ax0, ax1, ay0, ay1 = scanChromaBBox(false)
+                    local area = (ax0 and ax1 and ay0 and ay1) and ((ax1 - ax0 + 1) * (ay1 - ay0 + 1)) or 0
+                    if area > bestArea then
+                        bestArea = area
+                        bestDir = cand
+                    end
+                end
+                dir, right, up, center, projW, projH, frontDepth = computeViewForDir(bestDir)
+                dist = math.max((projH * 0.5) / (tv * fill), (projW * 0.5) / (th * fill)) + frontDepth + 0.35
+                camPos = center + dir * math.max(dist, 1.5)
+                camAng = (center - camPos):Angle()
+                finalPos, finalAng, finalCtr = camPos, camAng, center
+            end
+            -- Проход 1: замер по реальным пикселям на хром-ключе
+            drawPass(255, 0, 255, camPos, camAng, center)
+            local x0, x1, y0, y1 = scanChromaBBox(false)
+            if not x0 then
+                local farDist = math.max(dist * 3.0, 24)
+                local farPos = center + dir * farDist
+                drawPass(255, 0, 255, farPos, (center - farPos):Angle(), center)
+                x0, x1, y0, y1 = scanChromaBBox(false)
+                if x0 then dist = farDist; camPos = farPos end
+            end
+            if x0 and x1 and y0 and y1 then
+                local occW = math.max(0.02, (x1 - x0) / rtW)
+                local occH = math.max(0.02, (y1 - y0) / rtH)
+                if occW < 0.95 or occH < 0.95 then
+                    local cxF = ((x0 + x1) * 0.5) / rtW
+                    local cyF = ((y0 + y1) * 0.5) / rtH
+                    local curOcc = math.max(occW, occH)
+                    local effD = math.max(1.0, dist - frontDepth)
+                    local shiftR = (cxF - 0.5) * 2 * effD * th
+                    local shiftU = (0.5 - cyF) * 2 * effD * tv
+                    finalCtr = center + right * shiftR + up * shiftU
+                    local targetOcc = (def.cat == "mag" or isMwAttachMdl) and 0.84 or 0.82
+                    local zoom = math.Clamp(targetOcc / curOcc, 0.30, 8.5)
+                    local newDist = math.max(1.2, effD / zoom + frontDepth)
+                    finalPos = finalCtr + dir * newDist
+                    finalAng = (finalCtr - finalPos):Angle()
+                    statStr = string.format("occ=%.2fx%.2f zoom=%.2f rt=%dx%d", occW, occH, zoom, rtW, rtH)
+                else
+                    statStr = string.format("skip-bg occ=%.2fx%.2f rt=%dx%d", occW, occH, rtW, rtH)
+                end
+            else
+                statStr = string.format("no-px rt=%dx%d", rtW, rtH)
+            end
         end
         -- Проход 2 (финал): ровно в цвет фона ячейки!
         drawPass(br, bgc, bb, finalPos, finalAng, finalCtr)
@@ -929,37 +1013,59 @@ end
 
 local function ProcessBakeQueue(maxPerFrame)
     local count = 0
-    while #rtBakeQueue > 0 and count < (maxPerFrame or 3) do
+    local lim = maxPerFrame or 3
+    while #rtBakeQueue > 0 and count < lim do
         local entry = table.remove(rtBakeQueue, 1)
         rtPendingMap[entry.key] = nil
         pcall(BakeSingleModel, entry)
         count = count + 1
+        if entry.liveArc9 then break end -- не более 1 полной 3D-сборки ARC9 за кадр (ноль фризов!)
     end
 end
 
-local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip)
+local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip, item, isTraderCard)
     if not def then return end
     if clip and (y + h <= Y(clip[2]) or y >= Y(clip[4])) then return end
-    local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
-    if mat then
-        DrawItemIcon(mat, x, y, w, h, rot, alpha, def)
-        return
-    end
-    if not def.model or def.model == "" then return end
     local isRot = (rot and def.w ~= def.h) and true or false
-    local key = tostring(itemId or def.id or def.attId or def.model) .. (isRot and ":R" or ":N")
+    local useLive = (E.LiveIcons and E.LiveIcons.ShouldLive and E.LiveIcons.ShouldLive(itemId, def, item, isTraderCard)) and true or false
+    if not useLive then
+        local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
+        if mat then
+            DrawItemIcon(mat, x, y, w, h, rot, alpha, def)
+            return
+        end
+        if not def.model or def.model == "" then return end
+    end
+    local key = useLive and E.LiveIcons.BuildKey(itemId, item, isRot) or (tostring(itemId or def.id or def.attId or def.model) .. (isRot and ":R" or ":N"))
     local cached = rtMatCache[key]
     if cached == nil then
         if not rtPendingMap[key] then
             rtPendingMap[key] = true
-            rtBakeQueue[#rtBakeQueue + 1] = { key = key, itemId = itemId, def = def, isRot = isRot }
+            rtBakeQueue[#rtBakeQueue + 1] = { key = key, itemId = itemId, def = def, isRot = isRot, item = item, liveArc9 = useLive }
+        end
+        -- Пока живая 3D-иконка запекается в очереди (1 кадр), временно показываем штатную PNG, чтобы ячейка не мигала пустой!
+        if useLive then
+            local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
+            if mat then DrawItemIcon(mat, x, y, w, h, rot, alpha, def) end
         end
         return
     end
-    if cached == false then return end
+    if cached == false then
+        if useLive then
+            local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
+            if mat then DrawItemIcon(mat, x, y, w, h, rot, alpha, def) end
+        end
+        return
+    end
+    -- Сохраняем реальное соотношение сторон запечённой текстуры (2×1 пистолет/автомат в квадратном HOLSTER/SELL_DECK больше НЕ сжимается!)
+    local tw = math.max(1, cached:Width() or 1)
+    local th = math.max(1, cached:Height() or 1)
+    local asp = tw / th
+    local iw, ih = w, w / asp
+    if ih > h then ih, iw = h, h * asp end
     surface.SetMaterial(cached)
     surface.SetDrawColor(255, 255, 255, alpha or 255)
-    surface.DrawTexturedRect(x, y, w, h)
+    surface.DrawTexturedRect(x + (w - iw) * 0.5, y + (h - ih) * 0.5, iw, ih)
 end
 
 -- ── Подсветка совместимости (оружие ↔ магазины ↔ патроны ↔ обвесы/плиты) ──
@@ -988,6 +1094,13 @@ local function BuildCompatMatcher(item)
     local magCls = isMag and (E.MagWeaponOf and E.MagWeaponOf(item.id)) or nil
     local magCal = isMag and def.realCal or nil
     local feedFn = E.CanAmmoFeedCaliber
+    local unpackFn = E.CanUnpackFeedCaliber
+    local function ammoMatchesCal(aDef, cal)
+        if not aDef or not cal then return false end
+        if feedFn and feedFn(aDef, cal) then return true end
+        if unpackFn and unpackFn(aDef, cal) then return true end
+        return false
+    end
 
     return function(other)
         if not istable(other) or not isstring(other.id) then return false end
@@ -1006,17 +1119,17 @@ local function BuildCompatMatcher(item)
         if isWep then
             local mOk = E.IsMagItem and E.IsMagItem(other.id) and wepCls and ((E.AreMagsCompatible and E.AreMagsCompatible(other.id, wepCls)) or (E.MagWeaponOf(other.id) == wepCls))
             if mOk then return "mag" end
-            if wepCal and feedFn and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" and feedFn(od, wepCal) then return "ammo" end
+            if wepCal and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" and ammoMatchesCal(od, wepCal) then return "ammo" end
         elseif isMag then
             if od.cat == "weapon" and not od.isGrenade and od.tierKey ~= "melee" and od.tierKey ~= "utility" then
                 local oc = E.WeaponClassOf and E.WeaponClassOf(other.id) or od.cls
                 local wOk = oc and ((E.AreMagsCompatible and E.AreMagsCompatible(item.id, oc)) or (magCls and oc == magCls))
                 if wOk then return "weapon" end
             end
-            if magCal and feedFn and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" and feedFn(od, magCal) then return "ammo" end
-        elseif isAmmo and feedFn then
-            if E.IsMagItem and E.IsMagItem(other.id) and od.realCal and feedFn(def, od.realCal) then return "mag" end
-            if od.cat == "weapon" and not od.isGrenade and od.tierKey ~= "melee" and od.tierKey ~= "utility" and od.realCal and feedFn(def, od.realCal) then return "weapon" end
+            if magCal and od.cat == "ammo" and not od.isSpeedloader and od.ammoType ~= "__ACTIVE__" and od.ammoType ~= "Grenade" and ammoMatchesCal(od, magCal) then return "ammo" end
+        elseif isAmmo then
+            if E.IsMagItem and E.IsMagItem(other.id) and od.realCal and ammoMatchesCal(def, od.realCal) then return "mag" end
+            if od.cat == "weapon" and not od.isGrenade and od.tierKey ~= "melee" and od.tierKey ~= "utility" and od.realCal and ammoMatchesCal(def, od.realCal) then return "weapon" end
         end
         return false
     end
@@ -1677,11 +1790,13 @@ local function OpenCtxForItem(fromName, item, isSlot, slotId)
                 fn = sendWepUnload,
             }
         end
-    -- Медицина / еда / гранаты / специальные коробки патронов + лечение конкретной части тела
-    elseif not isSlot and fromName ~= "container" and (d.cat == "med" or d.cat == "food" or d.isGrenade or (d.cat == "ammo" and (d.ammoType == "__ACTIVE__" or d.ammoType == "Grenade"))) then
+    -- Медицина / еда / гранаты / распаковка коробок патронов / специальные коробки + лечение конкретной части тела
+    elseif not isSlot and fromName ~= "container" and (d.cat == "med" or d.cat == "food" or d.isGrenade or d.isAmmoBox or (d.cat == "ammo" and (d.ammoType == "__ACTIVE__" or d.ammoType == "Grenade"))) then
         addSep()
         local lbl = "Использовать"
-        if d.isGrenade then
+        if d.isAmmoBox then
+            lbl = string.format("Распаковать (%d патр.)", math.max(1, math.floor(tonumber(item.amt) or d.packAmt or 1)))
+        elseif d.isGrenade then
             lbl = "Взять гранату в слот [9]"
         elseif d.cat == "ammo" then
             if d.ammoType == "__ACTIVE__" then lbl = "Зарядить в оружие в руках (+2 маг.)"
@@ -1746,6 +1861,52 @@ local function OpenCtxForItem(fromName, item, isSlot, slotId)
                 }
             end
         end
+    end
+
+    -- Назначение / снятие ручных быстрых слотов [5–8] (только для карманов и разгрузки!)
+    if not isSlot and (fromName == "pockets" or fromName == "rig") and (d.cat == "med" or d.cat == "food" or d.cat == "ammo" or d.isGrenade) then
+        local hb = (prof and istable(prof.hotbar)) and prof.hotbar or {}
+        local boundSlot = nil
+        local hbSub = {}
+        for hi = 1, 4 do
+            local hu = hb[tostring(hi)] or hb[hi]
+            if hu == item.uid then boundSlot = hi end
+            local hLabel = string.format("[%d] ", hi + 4)
+            if isstring(hu) and hu ~= "" and E._FindQuickBarItem then
+                local _, hDef = E._FindQuickBarItem(prof, hu)
+                hLabel = hLabel .. (hDef and hDef.name or "занято")
+            else
+                hLabel = hLabel .. "пусто"
+            end
+            local slotIdx = hi
+            hbSub[#hbSub + 1] = {
+                label = hLabel,
+                fn = function()
+                    SendAct("hotbar_set", function()
+                        net.WriteUInt(slotIdx, 4)
+                        net.WriteString(item.uid)
+                        net.WriteString(fromName)
+                    end)
+                end,
+            }
+        end
+        if boundSlot then
+            local remIdx = boundSlot
+            hbSub[#hbSub + 1] = {
+                label = string.format("Убрать со слота [%d]", remIdx + 4),
+                fn = function()
+                    SendAct("hotbar_clear", function()
+                        net.WriteUInt(remIdx, 4)
+                    end)
+                end,
+            }
+        end
+        addSep()
+        opts[#opts + 1] = {
+            label = boundSlot and string.format("Быстрый слот (сейчас [%d])", boundSlot + 4) or "На быстрый слот [5–8]",
+            icon = TM("ctx_use"),
+            sub = hbSub,
+        }
     end
 
     addSep()
@@ -1924,7 +2085,7 @@ local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
     surface.DrawRect(ix + 1, iy + 1, bw - 2, bh - 2)
 
     local mat = nil
-    DrawItemVisual(screen, it.id, d, ix + S(3), iy + S(4), bw - S(6), bh - S(8), it.rot and true or false, alpha, clip)
+    DrawItemVisual(screen, it.id, d, ix + S(3), iy + S(4), bw - S(6), bh - S(8), it.rot and true or false, alpha, clip, it, false)
 
     -- Подсветка совместимости (оружие ↔ магазин ↔ патроны ↔ обвесы/плиты)
     if activeCompat and not draggingThis and it.uid ~= activeCompatSrc then
@@ -2165,7 +2326,7 @@ local function DrawEquipment(prof)
             surface.SetDrawColor(bg.r, bg.g, bg.b, bg.a)
             surface.DrawRect(bx + 1, by + 1, bw - 2, bh - 2)
             if not (drag and drag.isSlot and drag.slotId == sl.slot) then
-                DrawItemVisual(screen, it.id, d, bx + S(6), by + S(16), bw - S(12), bh - S(22), false, 255, nil)
+                DrawItemVisual(screen, it.id, d, bx + S(6), by + S(16), bw - S(12), bh - S(22), false, 255, nil, it, false)
             end
             if activeCompat and it.uid ~= activeCompatSrc then
                 local cKind = activeCompat(it)
@@ -2270,7 +2431,7 @@ local function DrawCarrierSectionIn(prof, slotId, label, silName, xBase, xRight,
         local bg = ItemBgColor(d)
         surface.SetDrawColor(bg.r, bg.g, bg.b, bg.a)
         surface.DrawRect(bx + 1, by + 1, bw - 2, bh - 2)
-        DrawItemVisual(screen, eqIt.id, d, bx + S(6), by + S(16), bw - S(12), bh - S(22), false, 255, clip)
+        DrawItemVisual(screen, eqIt.id, d, bx + S(6), by + S(16), bw - S(12), bh - S(22), false, 255, clip, eqIt, false)
         if d then
             draw.SimpleTextOutlined(FitText(ShortItemName(d), "ZDFTI.Item", bw - S(8)), "ZDFTI.Item",
                 bx + bw - S(4), by + S(3), COL.itemText, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP, 1, Color(0, 0, 0, 210))
@@ -2543,7 +2704,7 @@ local function DrawTraderRightCol(prof, mx, my, isFlea)
                 local bg = ItemBgColor(d)
                 surface.SetDrawColor(bg.r, bg.g, bg.b, bg.a)
                 surface.DrawRect(ix + 1, iy + 1, bw - 2, bh - 2)
-                DrawItemVisual(screen, off.id, d, ix + S(3), iy + S(4), bw - S(6), bh - S(14), false, 255, TRADER_CLIP)
+                DrawItemVisual(screen, off.id, d, ix + S(3), iy + S(4), bw - S(6), bh - S(14), false, 255, TRADER_CLIP, off, true)
 
                 -- Подсветка совместимости в витрине торговца (обвесы/плиты/магазины/оружие/патроны)
                 if activeCompat and offItem.uid ~= activeCompatSrc then
@@ -2675,7 +2836,7 @@ local function DrawSellLeftCol(prof, mx, my)
                 local bg = ItemBgColor(d)
                 surface.SetDrawColor(bg.r, bg.g, bg.b, bg.a)
                 surface.DrawRect(ix + 1, iy + 1, cellW - 2, cellH - 2)
-                DrawItemVisual(screen, it.id, d, ix + S(4), iy + S(6), S(62), cellH - S(12), false, 255, SELL_DECK_CLIP)
+                DrawItemVisual(screen, it.id, d, ix + S(4), iy + S(6), S(62), cellH - S(12), false, 255, SELL_DECK_CLIP, it, false)
                 draw.SimpleTextOutlined(FitText(ShortItemName(d), "ZDFTI.Item", cellW - S(76)), "ZDFTI.Item",
                     ix + S(70), iy + S(8), COL.itemText, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, 1, Color(0, 0, 0, 220))
                 if (it.amt or 1) > 1 then
@@ -2784,34 +2945,82 @@ local function DrawRightColumn(prof, mx, my)
     draw.SimpleText("Shift+ЛКМ — быстрый перенос  •  TAB / ESC — закрыть", "ZDFTI.Small", X(1268), Y(259), COL.headText, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 end
 
--- ── Нижняя полоса быстрых слотов [5–8] как в tarkov_inventory ──
-local function DrawQuickBar(prof)
-    surface.SetDrawColor(0, 0, 0, 145)
-    surface.DrawRect(X(622), Y(956), S(600), S(88))
-    surface.SetDrawColor(255, 255, 255, 55)
-    surface.DrawRect(X(622), Y(952), S(600), S(4))
-    local quick = {}
+-- ── Нижняя полоса быстрых слотов [5–8] (строго ручные бинды prof.hotbar, без автозаполнения!) ──
+E._quickBarRects = {}
+function E._CanQuickInsertContainer(targetItem, srcItem)
+    if not targetItem or not srcItem or not targetItem.id or not srcItem.id then return false end
+    if targetItem.uid == srcItem.uid then return false end
+    if not (E.IsOpenableContainer and E.IsOpenableContainer(targetItem.id)) then return false end
+    if srcItem.inner and G.HasUidInside and G.HasUidInside(srcItem.inner, targetItem.uid) then return false end
+    local sp = E.GetContainerSpec and E.GetContainerSpec(targetItem.id) or nil
+    if not sp then return false end
+    if sp.caseId and E.IsCaseItem and E.IsCaseItem(srcItem.id) then return false end
+    if G.GridAllowsItem then
+        local pseudo = { caseId = sp.caseId, isPouch = sp.isPouch, kind = sp.kind }
+        if not G.GridAllowsItem(pseudo, srcItem.id) then return false end
+    end
+    return true
+end
+function E._FindQuickBarItem(prof, uid)
+    if not prof or not isstring(uid) or uid == "" then return nil, nil, nil end
     for _, gn in ipairs({ "pockets", "rig" }) do
-        local g = prof and prof[gn]
+        local g = prof[gn]
         if g and g.items then
             for _, it in ipairs(g.items) do
-                local d = E.GetDef and E.GetDef(it.id)
-                if d and (d.cat == "med" or d.cat == "food" or d.isGrenade) then
-                    quick[#quick + 1] = { it = it, d = d }
-                    if #quick >= 4 then break end
+                if it.uid == uid then
+                    local d = E.GetDef and E.GetDef(it.id)
+                    if d and (d.cat == "med" or d.cat == "food" or d.cat == "ammo" or d.isGrenade) then
+                        return it, d, gn
+                    end
+                    return nil, nil, nil
                 end
             end
         end
-        if #quick >= 4 then break end
     end
+    return nil, nil, nil
+end
+
+local function DrawQuickBar(prof)
+    E._quickBarRects = {}
+    surface.SetDrawColor(0, 0, 0, 185)
+    surface.DrawRect(X(622), Y(956), S(600), S(88))
+    surface.SetDrawColor(255, 255, 255, 55)
+    surface.DrawRect(X(622), Y(952), S(600), S(4))
+    draw.SimpleText("БЫСТРЫЙ", "ZDFTI.Item", X(640), Y(990), Color(156, 162, 152, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    draw.SimpleText("ДОСТУП",  "ZDFTI.Item", X(640), Y(1008), Color(156, 162, 152, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    local hb = (prof and istable(prof.hotbar)) and prof.hotbar or {}
+    local canDragBind = false
+    if drag and not drag.isSlot and (drag.from == "pockets" or drag.from == "rig") and drag.item then
+        local dd = E.GetDef and E.GetDef(drag.item.id)
+        if dd and (dd.cat == "med" or dd.cat == "food" or dd.cat == "ammo" or dd.isGrenade) then
+            canDragBind = true
+        end
+    end
+    local mx, my = gui.MousePos()
     for i = 1, 4 do
         local qx, qy, qs = X(770 + (i - 1) * 76), Y(966), S(66)
-        local q = quick[i]
-        if q then
+        local uid = hb[tostring(i)] or hb[i]
+        local qIt, qDef, qGn = E._FindQuickBarItem(prof, uid)
+        E._quickBarRects[i] = { idx = i, x = qx, y = qy, w = qs, h = qs, item = qIt, def = qDef, gn = qGn }
+        if qIt and qDef then
             FilledBox(qx, qy, qs, qs)
-            DrawItemVisual(screen, q.it.id, q.d, qx + S(4), qy + S(8), qs - S(8), qs - S(12), false, 255, nil)
+            DrawItemVisual(screen, qIt.id, qDef, qx + S(4), qy + S(8), qs - S(8), qs - S(12), false, 255, nil, qIt, false)
+            local badge = ""
+            if qDef.medMax and qDef.medMax > 1 then
+                badge = tostring(math.ceil(tonumber(qIt.medRes) or qDef.medMax))
+            elseif (qIt.amt or 1) > 1 then
+                badge = "x" .. tostring(qIt.amt)
+            end
+            if badge ~= "" then
+                draw.SimpleText(badge, "ZDFTI.Item", qx + qs - S(4), qy + qs - S(4), Color(235, 224, 178), TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM)
+            end
         else
             EmptySlot(qx, qy, qs, qs)
+        end
+        if canDragBind then
+            local hov = InRect(E._quickBarRects[i], mx, my)
+            surface.SetDrawColor(hov and Color(236, 206, 118, 255) or Color(196, 174, 108, 150))
+            surface.DrawOutlinedRect(qx, qy, qs, qs, hov and 2 or 1)
         end
         if MAT.Key then Icon(MAT.Key, qx + S(2), qy + S(2), S(16), S(15)) end
         draw.SimpleText(tostring(4 + i), "ZDFTI.Item", qx + S(10), qy + S(9), Color(32, 32, 32), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -3044,6 +3253,17 @@ local function DrawTooltip(hit, mx, my)
         addRow("Количество в стаке: ×" .. stackAmt, Color(245, 226, 138))
     end
 
+    -- Подсказка для креплений/планок ARC9: какие дочерние слоты открываются после установки
+    if A and A.GetAttSubSlotInfo and A.IsAttItem and A.IsAttItem(it.id) then
+        local _, subLbls = A.GetAttSubSlotInfo(it.id)
+        if subLbls and #subLbls > 0 then
+            local slotTxt = "Открывает слоты: " .. table.concat(subLbls, ", ")
+            for _, ln in ipairs(WrapText(slotTxt, "ZDFTI.Item", innerW)) do
+                addRow(ln, Color(128, 224, 245), "ZDFTI.Item")
+            end
+        end
+    end
+
     -- Описание предмета (UTF-8 безопасный перенос строк)
     if d.desc and d.desc ~= "" then
         for _, ln in ipairs(WrapText(d.desc, "ZDFTI.Item", innerW)) do
@@ -3161,12 +3381,17 @@ local function GetHealthSnapshot()
         rleg    = "ПРАВАЯ НОГА",
         lleg    = "ЛЕВАЯ НОГА",
     }
-    local out = { parts = {}, totalCur = 0, totalMax = 0, pkLeft = 0, hasTH = false }
+    local out = {
+        parts = {}, totalCur = 0, totalMax = 0, pkLeft = 0, hasTH = false,
+        effects = {}, hpRate = 0, hydRate = 0, engRate = 0,
+    }
     local TH = (E.TM and E.TM.HasHealth and E.TM.HasHealth()) and TarkovHealth or nil
     local st = (TH and TH.GetLocalState) and TH.GetLocalState() or nil
+    local now = CurTime()
+    local bleedCnt, hBleedCnt, fracCnt, freshCnt = 0, 0, 0, 0
     if TH and st and st.hp then
         out.hasTH = true
-        out.pkLeft = math.max(0, (tonumber(st.pkEnd) or 0) - CurTime())
+        out.pkLeft = math.max(0, (tonumber(st.pkEnd) or 0) - now)
         for _, p in ipairs(order) do
             local mxBase = tonumber(st.max and st.max[p]) or defMax[p] or 60
             local capMul = tonumber(st.cap and st.cap[p]) or 1
@@ -3176,13 +3401,102 @@ local function GetHealthSnapshot()
             local hBleed = (TH.C_HEAVYBLEED and bit.band(cond, TH.C_HEAVYBLEED) ~= 0) or false
             local lBleed = (TH.C_BLEED and bit.band(cond, TH.C_BLEED) ~= 0) or false
             local frac   = (TH.C_FRACTURE and bit.band(cond, TH.C_FRACTURE) ~= 0) or false
+            local fresh  = (TH.C_FRESHWOUND and bit.band(cond, TH.C_FRESHWOUND) ~= 0) or false
+            local limbPain = (st.pain == true) and (frac or (st.hitPain and st.hitPain[p] == true) or false) or false
+            if hBleed then hBleedCnt = hBleedCnt + 1 end
+            if lBleed then bleedCnt = bleedCnt + 1 end
+            if frac   then fracCnt = fracCnt + 1 end
+            if fresh  then freshCnt = freshCnt + 1 end
             out.parts[p] = {
                 id = p, label = labels[p], cur = cur, max = mx, maxBase = mxBase,
-                blacked = (cur <= 0), heavyBleed = hBleed, lightBleed = lBleed, fracture = frac,
+                blacked = (cur <= 0), heavyBleed = hBleed, lightBleed = lBleed,
+                fracture = frac, freshWound = fresh, pain = limbPain,
             }
             out.totalCur = out.totalCur + math.ceil(cur)
             out.totalMax = out.totalMax + math.ceil(mxBase)
         end
+
+        -- Все системные эффекты из TarkovHealth (обезболивающие/вазелин, баффы/дебаффы стимов и еды,
+        -- контузия, отравление, тремор, боль, обезвоживание, истощение, перевес)
+        local bodyList
+        if TH.GetBodyStatuses then
+            local ok, res = pcall(TH.GetBodyStatuses, false)
+            if ok and istable(res) then bodyList = res end
+        end
+        if bodyList then
+            for _, ic in ipairs(bodyList) do
+                if istable(ic) and ic[1] then
+                    out.effects[#out.effects + 1] = {
+                        icon = ic[1], count = tonumber(ic[2]) or 1,
+                        left = tonumber(ic[3]), lines = istable(ic[4]) and ic[4] or nil,
+                    }
+                end
+            end
+        else
+            -- Резервный сбор напрямую из состояния st, если версия TH без GetBodyStatuses
+            if out.pkLeft > 0.1 then
+                out.effects[#out.effects + 1] = { icon = "icon_painkiller", count = 1, left = out.pkLeft }
+            end
+            local concL = math.max(0, (tonumber(st.concEnd) or 0) - now)
+            if concL > 0.1 then
+                out.effects[#out.effects + 1] = { icon = "icon_concussion", count = 1, left = concL }
+            end
+            if st.toxin then
+                out.effects[#out.effects + 1] = { icon = "icon_poison", count = 1 }
+            else
+                local poisL = math.max(0, (tonumber(st.poisonEnd) or 0) - now)
+                if poisL > 0.1 then
+                    out.effects[#out.effects + 1] = { icon = "icon_poison", count = 1, left = poisL }
+                end
+            end
+            if st.pain and fracCnt > 0 then
+                out.effects[#out.effects + 1] = { icon = "icon_pain", count = fracCnt }
+            end
+            if IsValid(ply) and ply:GetNW2Bool("th_dehydrated", false) then
+                out.effects[#out.effects + 1] = { icon = "icon_dehydration", count = 1 }
+            end
+            if IsValid(ply) and ply:GetNW2Bool("th_exhausted", false) then
+                out.effects[#out.effects + 1] = { icon = "icon_exhaustion", count = 1 }
+            end
+            if TH.GetStimEffects then
+                local okB, buffs, bl = pcall(TH.GetStimEffects, "buffs")
+                if okB and istable(buffs) and #buffs > 0 then
+                    out.effects[#out.effects + 1] = { icon = "icon_buff", count = 1, left = tonumber(bl), lines = buffs }
+                end
+                local okD, debuffs, dl = pcall(TH.GetStimEffects, "debuffs")
+                if okD and istable(debuffs) and #debuffs > 0 then
+                    out.effects[#out.effects + 1] = { icon = "icon_debuff", count = 1, left = tonumber(dl), lines = debuffs }
+                end
+            end
+        end
+
+        -- Активное лечение аптечкой / регенерация и скорости расхода воды/энергии
+        local stimHp, stimEng, stimHyd = 0, 0, 0
+        if TH.GetStimRates then
+            local okR, rh, re, rw = pcall(TH.GetStimRates)
+            if okR then
+                stimHp = tonumber(rh) or 0
+                stimEng = tonumber(re) or 0
+                stimHyd = tonumber(rw) or 0
+            end
+        end
+        local medRate = IsValid(ply) and (tonumber(ply:GetNW2Float("tsu_heal_rate", 0)) or 0) or 0
+        local regRate = IsValid(ply) and (tonumber(ply:GetNW2Float("th_regen_rate", 0)) or 0) or 0
+        out.hpRate = stimHp + regRate + (medRate > 0 and (medRate / 60) or 0)
+        out.engRate = stimEng
+        out.hydRate = stimHyd
+        if medRate > 0.05 then
+            out.effects[#out.effects + 1] = {
+                icon = "icon_healing", count = 1,
+                lines = { { string.format("Аптечка +%.1f HP/с", medRate / 60) } },
+            }
+        end
+
+        -- Сводка активных ран на конечностях (как в HUD тела TarkovHealth)
+        if hBleedCnt > 0 then out.effects[#out.effects + 1] = { icon = "icon_heavybleed", count = hBleedCnt } end
+        if bleedCnt > 0  then out.effects[#out.effects + 1] = { icon = "icon_bleed", count = bleedCnt } end
+        if fracCnt > 0   then out.effects[#out.effects + 1] = { icon = "icon_fracture", count = fracCnt } end
+        if freshCnt > 0  then out.effects[#out.effects + 1] = { icon = "icon_freshwound", count = freshCnt } end
     else
         local pHp = IsValid(ply) and math.max(0, ply:Health()) or 100
         local pMax = IsValid(ply) and math.max(1, ply:GetMaxHealth()) or 100
@@ -3192,7 +3506,8 @@ local function GetHealthSnapshot()
             local cur = (pHp <= 0) and 0 or math.Clamp(mx * frac, 0, mx)
             out.parts[p] = {
                 id = p, label = labels[p], cur = cur, max = mx, maxBase = mx,
-                blacked = (cur <= 0), heavyBleed = false, lightBleed = false, fracture = false,
+                blacked = (cur <= 0), heavyBleed = false, lightBleed = false,
+                fracture = false, freshWound = false, pain = false,
             }
             out.totalCur = out.totalCur + math.ceil(cur)
             out.totalMax = out.totalMax + mx
@@ -3203,10 +3518,17 @@ local function GetHealthSnapshot()
         or (prof and prof.water) or (IsValid(ply) and ply:GetNWFloat("ZDF_Water", 100)) or 100
     local eng = (TH and TH.GetEnergy and IsValid(ply) and TH.GetEnergy(ply))
         or (prof and prof.hunger) or (IsValid(ply) and ply:GetNWFloat("ZDF_Hunger", 100)) or 100
-    out.hyd = math.Clamp(math.Round(tonumber(hyd) or 100), 0, 100)
     out.hydMax = (TH and TH.GetMaxHydration and IsValid(ply) and math.max(100, math.Round(tonumber(TH.GetMaxHydration(ply)) or 100))) or 100
     out.engMax = (TH and TH.GetMaxEnergy and IsValid(ply) and math.max(100, math.Round(tonumber(TH.GetMaxEnergy(ply)) or 100))) or 100
+    out.hyd = math.Clamp(math.Round(tonumber(hyd) or 100), 0, out.hydMax)
     out.eng = math.Clamp(math.Round(tonumber(eng) or 100), 0, out.engMax)
+    local inSafeUI = (E.IsInMenuHub and E.IsInMenuHub()) or (E.IsSafeHub and IsValid(ply) and E.IsSafeHub(ply)) or (E.IsBunkerMap and E.IsBunkerMap())
+    if inSafeUI then
+        local stimH = math.max(0, tonumber(out.hydRate) or 0)
+        local stimE = math.max(0, tonumber(out.engRate) or 0)
+        out.hydRate = (out.hyd < out.hydMax) and (0.15 + stimH) or stimH
+        out.engRate = (out.eng < out.engMax) and (0.12 + stimE) or stimE
+    end
     return out
 end
 
@@ -3226,6 +3548,7 @@ local function CollectMedsForLimb(prof, part)
     local sources = { "pockets", "rig", "backpack", "pouch", "stash" }
     local TH = (E.TM and E.TM.HasHealth and E.TM.HasHealth()) and TarkovHealth or nil
     local TSU = (E.TM and E.TM.HasSupplies and E.TM.HasSupplies()) and TarkovSupplies or nil
+    local inSafe = (E.IsInMenuHub and E.IsInMenuHub()) or (E.IsSafeHub and E.IsSafeHub(LocalPlayer())) or (E.IsBunkerMap and E.IsBunkerMap()) or false
     for _, gn in ipairs(sources) do
         local g = prof[gn]
         if g and g.items then
@@ -3244,7 +3567,7 @@ local function CollectMedsForLimb(prof, part)
                             elseif m.kind == "tourniquet" then ok = (TH.C_HEAVYBLEED and bit.band(c, TH.C_HEAVYBLEED) ~= 0)
                             elseif m.kind == "splint" then ok = (TH.C_FRACTURE and bit.band(c, TH.C_FRACTURE) ~= 0)
                             elseif m.kind == "surgery" then
-                                ok = (hp <= 0 and (not TH.CanOperate or TH.CanOperate(part))) or (m.fixFracture and hp > 0 and TH.C_FRACTURE and bit.band(c, TH.C_FRACTURE) ~= 0)
+                                ok = (hp <= 0 and (inSafe or not TH.CanOperate or TH.CanOperate(part))) or (m.fixFracture and hp > 0 and TH.C_FRACTURE and bit.band(c, TH.C_FRACTURE) ~= 0)
                             elseif m.kind == "medkit" then
                                 ok = (hp > 0 and hp < mx - 0.5)
                                     or (m.light and TH.C_BLEED and bit.band(c, TH.C_BLEED) ~= 0)
@@ -3328,7 +3651,7 @@ local function OpenCtxForHealthLimb(prof, part, mx, my)
     panel:SetPos(px, py)
     panel:SetSize(pw, ph)
     panel.Paint = function(s, w, h)
-        surface.SetDrawColor(14, 17, 15, 248)
+        surface.SetDrawColor(12, 16, 14, 255)
         surface.DrawRect(0, 0, w, h)
         surface.SetDrawColor(92, 102, 92, 220)
         surface.DrawOutlinedRect(0, 0, w, h, 1)
@@ -3534,28 +3857,41 @@ local function DrawLimbCard(pt, lx, ly, mx, my, isDragMed)
     draw.SimpleText(numTxt, "ZDFTI.HpNum", x + w / 2 + 1, by + barH / 2 + 1, Color(0, 0, 0, 220), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     draw.SimpleText(numTxt, "ZDFTI.HpNum", x + w / 2, by + barH / 2, pt.blacked and Color(255, 96, 92) or Color(248, 250, 244), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
-    -- Бейджи активных эффектов (кровь / тяж. кровь / перелом / выбито)
+    -- Бейджи активных эффектов (кровь / тяж. кровь / перелом / свежая рана / боль / выбито) с переносом строк
     local badges = {}
     if pt.blacked    then badges[#badges + 1] = { "ВЫБИТО", Color(172, 28, 28, 242), nil } end
     if pt.heavyBleed then badges[#badges + 1] = { "ТЯЖ. КРОВЬ", Color(148, 22, 22, 245), MAT.StatHBleed } end
     if pt.lightBleed then badges[#badges + 1] = { "КРОВЬ", Color(180, 44, 34, 238), MAT.StatBleed } end
     if pt.fracture   then badges[#badges + 1] = { "ПЕРЕЛОМ", Color(176, 108, 26, 238), MAT.StatFrac } end
-    local bxOff = x
+    if pt.freshWound then
+        local fwMat = MAT.THIcons["icon_freshwound"]
+        if fwMat == nil then
+            fwMat = Material("tarkov_health/eft/icon_freshwound.png", "smooth mips")
+            MAT.THIcons["icon_freshwound"] = (fwMat and not fwMat:IsError()) and fwMat or false
+        end
+        badges[#badges + 1] = { "СВ. РАНА", Color(148, 96, 28, 232), fwMat or nil }
+    end
+    if pt.pain       then badges[#badges + 1] = { "БОЛЬ", Color(156, 48, 42, 232), MAT.StatPain } end
+    local bxOff, byOff = x, by + barH + S(3)
+    local bh = S(18)
     for _, b in ipairs(badges) do
         local ic = b[3]
-        local hasIc = (ic and not ic:IsError())
+        local hasIc = (ic and ic ~= false and not ic:IsError())
         surface.SetFont("ZDFTI.HpLimb")
         local bw = surface.GetTextSize(b[1]) + S(hasIc and 28 or 12)
-        local bh = S(18)
+        if bxOff > x and (bxOff + bw > x + w + S(8)) then
+            bxOff = x
+            byOff = byOff + bh + S(3)
+        end
         surface.SetDrawColor(b[2])
-        surface.DrawRect(bxOff, by + barH + S(3), bw, bh)
+        surface.DrawRect(bxOff, byOff, bw, bh)
         surface.SetDrawColor(0, 0, 0, 180)
-        surface.DrawOutlinedRect(bxOff, by + barH + S(3), bw, bh)
+        surface.DrawOutlinedRect(bxOff, byOff, bw, bh)
         if hasIc then
-            Icon(ic, bxOff + S(3), by + barH + S(4), S(16), S(16))
-            draw.SimpleText(b[1], "ZDFTI.HpLimb", bxOff + S(22), by + barH + S(3) + bh / 2, Color(252, 250, 246), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            Icon(ic, bxOff + S(3), byOff + S(1), S(16), S(16))
+            draw.SimpleText(b[1], "ZDFTI.HpLimb", bxOff + S(22), byOff + bh / 2, Color(252, 250, 246), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         else
-            draw.SimpleText(b[1], "ZDFTI.HpLimb", bxOff + bw / 2, by + barH + S(3) + bh / 2, Color(252, 250, 246), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText(b[1], "ZDFTI.HpLimb", bxOff + bw / 2, byOff + bh / 2, Color(252, 250, 246), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
         bxOff = bxOff + bw + S(4)
     end
@@ -3621,40 +3957,187 @@ local function DrawHealthTab(prof, mx, my)
     draw.SimpleText(isDragMed and "Отпустите медикамент на нужную часть тела" or "ЛКМ по части тела — выбрать медикамент • перетащи аптечку из сетки справа",
         "ZDFTI.Small", X(36), Y(76), isDragMed and Color(164, 242, 146) or Color(156, 166, 156), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
-    -- Итоговая нижняя панель (ТОЛЬКО здоровье + гидратация + энергия; без темп./давл./радиации/кислоты!)
+    -- ── Панель активных эффектов (справа, X=968..1200) — обезболивающие/вазелин, баффы/дебаффы стимов и еды, раны ──
+    local fxX, fxY, fxW, fxMaxY = X(968), Y(108), S(232), Y(988)
+    local fxList = snap.effects or {}
+    local fxHeaderH = S(28)
+    Box(fxX, fxY, fxW, fxHeaderH, Color(20, 25, 22, 232), Color(74, 84, 72, 180))
+    draw.SimpleText("ЭФФЕКТЫ", "ZDFTI.HpLimb", fxX + S(10), fxY + fxHeaderH / 2, Color(214, 218, 204), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    if #fxList > 0 then
+        local cntTxt = tostring(#fxList)
+        surface.SetFont("ZDFTI.HpLimb")
+        local cw = math.max(S(20), surface.GetTextSize(cntTxt) + S(10))
+        Box(fxX + fxW - cw - S(6), fxY + S(5), cw, S(18), Color(46, 76, 40, 230), Color(132, 206, 86, 210))
+        draw.SimpleText(cntTxt, "ZDFTI.HpLimb", fxX + fxW - cw / 2 - S(6), fxY + fxHeaderH / 2, Color(228, 248, 200), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+
+    local cy = fxY + fxHeaderH + S(6)
+    if #fxList == 0 then
+        Box(fxX, cy, fxW, S(42), Color(14, 18, 16, 178), Color(62, 70, 62, 125))
+        draw.SimpleText("Нет активных эффектов", "ZDFTI.Item", fxX + fxW / 2, cy + S(21), Color(128, 138, 128), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    else
+        local FX_META = {
+            icon_painkiller     = { "ОБЕЗБОЛИВАЮЩЕЕ", Color(128, 216, 86),  Color(28, 46, 26, 228), nil },
+            icon_buff           = { "ПОЛОЖ. ЭФФЕКТЫ", Color(138, 220, 90),  Color(26, 44, 26, 228), nil },
+            icon_healing        = { "ЛЕЧЕНИЕ",        Color(124, 220, 118), Color(24, 46, 28, 228), MAT.Health },
+            icon_debuff         = { "НЕГАТ. ЭФФЕКТЫ", Color(232, 84, 72),   Color(48, 22, 22, 228), nil },
+            icon_concussion     = { "КОНТУЗИЯ",       Color(232, 108, 72),  Color(48, 26, 20, 228), nil },
+            icon_poison         = { "ОТРАВЛЕНИЕ",     Color(196, 128, 232), Color(38, 24, 44, 228), nil },
+            icon_pain           = { "БОЛЬ",           Color(232, 76, 68),   Color(48, 22, 22, 228), MAT.StatPain },
+            icon_tremor         = { "ТРЕМОР РУК",     Color(232, 118, 62),  Color(46, 28, 20, 228), nil },
+            icon_dehydration    = { "ОБЕЗВОЖИВАНИЕ",  Color(232, 166, 62),  Color(44, 34, 18, 228), MAT.Hydr },
+            icon_exhaustion     = { "ИСТОЩЕНИЕ",      Color(232, 166, 62),  Color(44, 34, 18, 228), MAT.Energy },
+            icon_overweight     = { "ПЕРЕВЕС",        Color(228, 178, 68),  Color(42, 36, 20, 228), nil },
+            icon_critoverweight = { "КРИТ. ПЕРЕВЕС",  Color(232, 82, 68),   Color(48, 22, 22, 228), nil },
+            icon_heavybleed     = { "ТЯЖ. КРОВЬ",     Color(224, 48, 44),   Color(48, 18, 18, 232), MAT.StatHBleed },
+            icon_bleed          = { "КРОВЬ",          Color(226, 76, 58),   Color(46, 22, 20, 228), MAT.StatBleed },
+            icon_fracture       = { "ПЕРЕЛОМ",        Color(232, 148, 48),  Color(46, 32, 18, 228), MAT.StatFrac },
+            icon_freshwound     = { "СВЕЖАЯ РАНА",    Color(220, 166, 74),  Color(42, 34, 20, 228), nil },
+        }
+        local function fmtTime(sec)
+            if not sec or sec <= 0 then return nil end
+            local t = math.ceil(sec)
+            if t >= 60 then
+                return string.format("%d:%02d", math.floor(t / 60), t % 60)
+            end
+            return string.format("%d с", t)
+        end
+        local function trSub(str)
+            local o = tostring(str or "")
+            o = string.gsub(o, "Energy recovery", "Энергия")
+            o = string.gsub(o, "Hydration recovery", "Гидратация")
+            o = string.gsub(o, "Health recovery", "Реген HP")
+            o = string.gsub(o, "Health regen", "Реген HP")
+            o = string.gsub(o, "Stress Resistance", "Стрессоуст.")
+            o = string.gsub(o, "Mag Drills", "Зарядка маг.")
+            o = string.gsub(o, "Hand tremor", "Тремор рук")
+            o = string.gsub(o, "Tunnel vision", "Туннельн. зрение")
+            o = string.gsub(o, "Max weight", "Макс. вес")
+            o = string.gsub(o, "Endurance", "Вынослив.")
+            o = string.gsub(o, "Strength", "Сила")
+            o = string.gsub(o, "Attention", "Внимание")
+            o = string.gsub(o, "Intellect", "Интеллект")
+            o = string.gsub(o, "Immunity", "Иммунитет")
+            o = string.gsub(o, "Metabolism", "Метаболизм")
+            o = string.gsub(o, "Charisma", "Харизма")
+            o = string.gsub(o, "Health", "Здоровье")
+            o = string.gsub(o, "Pain", "Боль")
+            return o
+        end
+        local function getTHIcon(iconName, fallback)
+            local c = MAT.THIcons[iconName]
+            if c == nil then
+                local m = Material("tarkov_health/eft/" .. iconName .. ".png", "smooth mips")
+                c = (m and not m:IsError()) and m or false
+                MAT.THIcons[iconName] = c
+            end
+            if c and c ~= false then return c end
+            return fallback
+        end
+
+        for _, ef in ipairs(fxList) do
+            local meta = FX_META[ef.icon] or { string.upper(string.gsub(ef.icon or "EFFECT", "^icon_", "")), Color(188, 194, 182), Color(24, 28, 26, 224), nil }
+            local lines = ef.lines
+            local nLines = lines and math.min(#lines, 8) or 0
+            local cardH = S(30) + (nLines > 0 and (nLines * S(16) + S(6)) or 0)
+            if cy + cardH > fxMaxY then break end
+
+            local accent, bg = meta[2], meta[3]
+            Box(fxX, cy, fxW, cardH, bg, Color(accent.r, accent.g, accent.b, 120))
+            surface.SetDrawColor(accent.r, accent.g, accent.b, 235)
+            surface.DrawRect(fxX, cy, S(3), cardH)
+
+            local ic = getTHIcon(ef.icon, meta[4])
+            local tx = fxX + S(10)
+            if ic and not ic:IsError() then
+                Icon(ic, fxX + S(8), cy + S(5), S(20), S(20))
+                tx = fxX + S(33)
+            end
+
+            local rightTxt = fmtTime(ef.left) or ((ef.count and ef.count > 1) and ("×" .. tostring(ef.count)) or nil)
+            if rightTxt then
+                draw.SimpleText(rightTxt, "ZDFTI.HpLimb", fxX + fxW - S(8), cy + S(15), accent, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            end
+            draw.SimpleText(meta[1], "ZDFTI.HpLimb", tx, cy + S(15), Color(244, 246, 240), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+
+            if nLines > 0 then
+                local ly = cy + S(30)
+                local subCol = (ef.icon == "icon_buff" or ef.icon == "icon_healing" or ef.icon == "icon_painkiller") and Color(162, 224, 106)
+                    or ((ef.icon == "icon_debuff" or ef.icon == "icon_critoverweight") and Color(238, 118, 102) or Color(196, 200, 186))
+                for i = 1, nLines do
+                    local ln = lines[i]
+                    local lbl = trSub(isstring(ln) and ln or (istable(ln) and ln[1] or ""))
+                    local lTime = (istable(ln) and tonumber(ln[2])) and fmtTime(ln[2]) or nil
+                    if lTime then
+                        draw.SimpleText(lTime, "ZDFTI.Item", fxX + fxW - S(8), ly + S(7), subCol, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+                    end
+                    -- UTF-8-безопасная обрезка по реальной ширине, чтобы не рвать кириллицу и не задевать таймер
+                    surface.SetFont("ZDFTI.Item")
+                    local maxLblW = fxW - S(20) - (lTime and (surface.GetTextSize(lTime) + S(10)) or 0)
+                    if surface.GetTextSize(lbl) > maxLblW then
+                        while #lbl > 0 and surface.GetTextSize(lbl .. "…") > maxLblW do
+                            local pos = #lbl
+                            while pos > 1 and string.byte(lbl, pos) >= 128 and string.byte(lbl, pos) < 192 do
+                                pos = pos - 1
+                            end
+                            lbl = string.sub(lbl, 1, pos - 1)
+                        end
+                        lbl = lbl .. "…"
+                    end
+                    draw.SimpleText(lbl, "ZDFTI.Item", fxX + S(10), ly + S(7), subCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    ly = ly + S(16)
+                end
+            end
+
+            cy = cy + cardH + S(5)
+        end
+    end
+
+    -- Итоговая нижняя панель (ТОЛЬКО здоровье + гидратация + энергия + живые стрелки скорости из TarkovHealth!)
     local hpFrac = snap.totalCur / math.max(1, snap.totalMax)
     local hpCol = (hpFrac >= 0.72) and Color(158, 224, 52) or (hpFrac >= 0.45 and Color(236, 212, 74) or (hpFrac >= 0.22 and Color(242, 144, 54) or Color(238, 66, 62)))
-    local sumY = Y(892)
+    local sumY = Y(846)
     local curStr = tostring(snap.totalCur)
     local maxStr = "/" .. tostring(snap.totalMax)
     surface.SetFont("ZDFTI.HpBig"); local wCur = surface.GetTextSize(curStr)
     surface.SetFont("ZDFTI.HpMid"); local wMax = surface.GetTextSize(maxStr)
     local totW = S(46) + wCur + S(6) + wMax
-    local sx0 = X(616) - totW / 2
+    local sx0 = X(560) - totW / 2
     Icon(MAT.Health, sx0, sumY - S(20), S(38), S(38), hpCol)
     draw.SimpleText(curStr, "ZDFTI.HpBig", sx0 + S(46), sumY, hpCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     draw.SimpleText(maxStr, "ZDFTI.HpMid", sx0 + S(46) + wCur + S(6), sumY + S(8), Color(168, 174, 168), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    if math.abs(snap.hpRate or 0) >= 0.01 then
+        local up = snap.hpRate > 0
+        draw.SimpleText(string.format("%s %.2f/с", up and "▲" or "▼", math.abs(snap.hpRate)),
+            "ZDFTI.HpLimb", sx0 + S(46) + wCur + S(8), sumY - S(12),
+            up and Color(132, 224, 108) or Color(238, 86, 78), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
 
-    -- Гидратация и Энергия
-    local vy = Y(960)
+    -- Гидратация и Энергия (подняты выше линии быстрого доступа Y=952, без конфликта/перекрытия!)
+    local vy = Y(906)
     local hCol = snap.hyd < 25 and Color(232, 74, 68) or Color(86, 182, 236)
     local eCol = snap.eng < 25 and Color(232, 74, 68) or Color(236, 198, 92)
     -- Гидратация (слева)
-    local hx = X(468)
+    local hx = X(404)
     Icon(MAT.Hydr, hx, vy - S(16), S(24), S(32), hCol)
     local hw = draw.SimpleText(tostring(snap.hyd), "ZDFTI.Big", hx + S(32), vy, hCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     draw.SimpleText("/" .. snap.hydMax, "ZDFTI.Small", hx + S(32) + hw + S(4), vy + S(6), Color(164, 172, 168), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    if math.abs(snap.hydRate or 0) >= 0.01 then
+        local up = snap.hydRate > 0
+        draw.SimpleText(string.format("%s %.2f", up and "▲" or "▼", math.abs(snap.hydRate)),
+            "ZDFTI.HpLimb", hx + S(32) + hw + S(4), vy - S(9),
+            up and Color(118, 206, 246) or Color(238, 96, 86), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
     -- Энергия (справа)
-    local ex = X(668)
+    local ex = X(612)
     Icon(MAT.Energy, ex, vy - S(16), S(24), S(32), eCol)
     local ew = draw.SimpleText(tostring(snap.eng), "ZDFTI.Big", ex + S(32), vy, eCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     draw.SimpleText("/" .. snap.engMax, "ZDFTI.Small", ex + S(32) + ew + S(4), vy + S(6), Color(164, 172, 168), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-
-    -- Активный анальгетик (если действует)
-    if snap.pkLeft > 0.5 then
-        local pkTxt = string.format("АНАЛЬГЕТИК  %d с", math.ceil(snap.pkLeft))
-        Box(X(616) - S(92), Y(996), S(184), S(24), Color(48, 72, 42, 228), Color(156, 224, 96))
-        draw.SimpleText(pkTxt, "ZDFTI.HpLimb", X(616), Y(1008), Color(224, 248, 192), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    if math.abs(snap.engRate or 0) >= 0.01 then
+        local up = snap.engRate > 0
+        draw.SimpleText(string.format("%s %.2f", up and "▲" or "▼", math.abs(snap.engRate)),
+            "ZDFTI.HpLimb", ex + S(32) + ew + S(4), vy - S(9),
+            up and Color(168, 224, 98) or Color(238, 96, 86), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 end
 
@@ -3956,6 +4439,43 @@ function PANEL:Paint(w, h)
                         if hc then render.SetScissorRect(0, 0, 0, 0, false) end
                     end
                 end
+                if not modBadge and hovT and hovT.item and not hovT.isTrader and hovT.from ~= "container" and hovT.item.uid ~= drag.uid and not hovT.isSlot then
+                    local sd = E.GetDef and E.GetDef(drag.item.id)
+                    local td = E.GetDef and E.GetDef(hovT.item.id)
+                    if sd and td and td.cat == "mag" and sd.cat == "ammo" and not sd.isSpeedloader and td.realCal then
+                        local hc = hovT.clip
+                        if hc then render.SetScissorRect(X(hc[1]), Y(hc[2]), X(hc[3]), Y(hc[4]), true) end
+                        if E.CanAmmoFeedCaliber and E.CanAmmoFeedCaliber(sd, td.realCal) then
+                            surface.SetDrawColor(56, 178, 92, 68)
+                            surface.DrawRect(hovT.x + 1, hovT.y + 1, hovT.w - 2, hovT.h - 2)
+                            surface.SetDrawColor(118, 245, 148, 235)
+                            surface.DrawOutlinedRect(hovT.x, hovT.y, hovT.w, hovT.h, 2)
+                            modBadge = { txt = "+ ЗАРЯДИТЬ МАГАЗИН", col = Color(142, 245, 162), brd = Color(98, 212, 126) }
+                        elseif sd.isAmmoBox and E.CanUnpackFeedCaliber and E.CanUnpackFeedCaliber(sd, td.realCal) then
+                            surface.SetDrawColor(218, 152, 42, 68)
+                            surface.DrawRect(hovT.x + 1, hovT.y + 1, hovT.w - 2, hovT.h - 2)
+                            surface.SetDrawColor(246, 198, 86, 235)
+                            surface.DrawOutlinedRect(hovT.x, hovT.y, hovT.w, hovT.h, 2)
+                            modBadge = { txt = "СНАЧАЛА РАСПАКУЙТЕ", col = Color(252, 224, 132), brd = Color(218, 178, 72) }
+                        end
+                        if hc then render.SetScissorRect(0, 0, 0, 0, false) end
+                    end
+                end
+                if not modBadge and hovT and hovT.item and not hovT.isTrader and hovT.from ~= "container" and hovT.item.uid ~= drag.uid and E._CanQuickInsertContainer and E._CanQuickInsertContainer(hovT.item, drag.item) then
+                    local hc = hovT.clip
+                    if hc then render.SetScissorRect(X(hc[1]), Y(hc[2]), X(hc[3]), Y(hc[4]), true) end
+                    surface.SetDrawColor(56, 178, 92, 68)
+                    surface.DrawRect(hovT.x + 1, hovT.y + 1, hovT.w - 2, hovT.h - 2)
+                    surface.SetDrawColor(118, 245, 148, 235)
+                    surface.DrawOutlinedRect(hovT.x, hovT.y, hovT.w, hovT.h, 2)
+                    if hc then render.SetScissorRect(0, 0, 0, 0, false) end
+                    local td = E.GetDef and E.GetDef(hovT.item.id)
+                    modBadge = {
+                        txt = "+ В " .. string.upper((td and td.cat == "case") and "КЕЙС" or "КОНТЕЙНЕР"),
+                        col = Color(142, 245, 162),
+                        brd = Color(98, 212, 126),
+                    }
+                end
             end
 
             local d = E.GetDef and E.GetDef(drag.item.id) or nil
@@ -3967,7 +4487,7 @@ function PANEL:Paint(w, h)
                 local bg = DR.ItemBgColor(d)
                 surface.SetDrawColor(bg.r, bg.g, bg.b, 205)
                 surface.DrawRect(dx, dy, dw, dh)
-                DR.DrawItemVisual(self, drag.item.id, d, dx + S(3), dy + S(3), dw - S(6), dh - S(6), drag.rot and true or false, 235, nil)
+                DR.DrawItemVisual(self, drag.item.id, d, dx + S(3), dy + S(3), dw - S(6), dh - S(6), drag.rot and true or false, 235, nil, drag.item, drag.from == "trader" or drag.from == "flea")
                 surface.SetDrawColor(215, 220, 210, 220)
                 surface.DrawOutlinedRect(dx, dy, dw, dh)
                 if modBadge then
@@ -4139,6 +4659,41 @@ function PANEL:OnMousePressed(mc)
                 end
             end
         end
+    end
+    -- ПКМ по быстрому слоту [5–8] -> использовать или очистить
+    if mc == MOUSE_RIGHT and E._quickBarRects then
+        for _, qr in ipairs(E._quickBarRects) do
+            if InRect(qr, mx, my) and qr.item then
+                local qIdx, qItem, qGn = qr.idx, qr.item, qr.gn
+                ctxMenu = {
+                    x = mx, y = my,
+                    hoverIdx = nil, subIdx = nil, sub2Idx = nil,
+                    opts = {
+                        {
+                            label = "Использовать",
+                            icon = TM("ctx_use"),
+                            fn = function()
+                                SendAct("use", function()
+                                    net.WriteString(qGn or "pockets"); net.WriteString(qItem.uid); net.WriteString(""); net.WriteUInt(0, 16)
+                                end)
+                            end,
+                        },
+                        {
+                            label = string.format("Убрать со слота [%d]", qIdx + 4),
+                            icon = TM("ctx_unequip"),
+                            fn = function()
+                                SendAct("hotbar_clear", function()
+                                    net.WriteUInt(qIdx, 4)
+                                end)
+                            end,
+                        },
+                    },
+                }
+                return
+            end
+        end
+    end
+    if mc == MOUSE_LEFT then
         if hitTakeAllRect and InRect(hitTakeAllRect, mx, my) then
             SendAct("takeall"); return
         end
@@ -4230,7 +4785,7 @@ function PANEL:OnMousePressed(mc)
                         net.WriteString(""); net.WriteString("")
                     net.SendToServer()
                     return
-                elseif d and (d.cat == "med" or d.cat == "food") and not hit.isSlot and hit.from ~= "container" then
+                elseif d and (d.cat == "med" or d.cat == "food" or d.isAmmoBox) and not hit.isSlot and hit.from ~= "container" then
                     SendAct("use", function()
                         net.WriteString(hit.from); net.WriteString(hit.item.uid); net.WriteString(""); net.WriteUInt(0, 16)
                     end)
@@ -4270,6 +4825,31 @@ function PANEL:OnMouseReleased(mc)
         end
     end
 
+    -- -1.5. Перетаскивание предмета на панель быстрого доступа [5–8]
+    if not ds.isSlot and ds.from ~= "container" and ds.from ~= "trader" and ds.from ~= "flea" and E._quickBarRects then
+        for _, qr in ipairs(E._quickBarRects) do
+            if InRect(qr, mx, my) then
+                if ds.from ~= "pockets" and ds.from ~= "rig" then
+                    if E.NotifyClient then E.NotifyClient("Сначала переложите предмет в карманы или разгрузку!", "err") end
+                    notification.AddLegacy("Сначала переложите предмет в карманы или разгрузку!", NOTIFY_ERROR, 3)
+                    return
+                end
+                local dd = E.GetDef and E.GetDef(ds.item.id)
+                if dd and (dd.cat == "med" or dd.cat == "food" or dd.cat == "ammo" or dd.isGrenade) then
+                    local slotIdx = qr.idx
+                    SendAct("hotbar_set", function()
+                        net.WriteUInt(slotIdx, 4)
+                        net.WriteString(ds.uid)
+                        net.WriteString(ds.from)
+                    end)
+                else
+                    notification.AddLegacy("На быстрый доступ можно ставить медицину, еду, гранаты или спец. патроны.", NOTIFY_ERROR, 3)
+                end
+                return
+            end
+        end
+    end
+
     -- -1. Вкладка «ЗДОРОВЬЕ»: перетащили медикамент прямо на часть тела -> лечим её!
     if activeTab == "health" and not ds.isSlot and ds.from ~= "container" and ds.from ~= "trader" and ds.from ~= "flea" then
         local dd = E.GetDef and E.GetDef(ds.item.id)
@@ -4294,12 +4874,17 @@ function PANEL:OnMouseReleased(mc)
         if target and target.item and not target.isTrader and target.from ~= "container" and target.item.uid ~= ds.uid then
             if srcDef and srcDef.cat == "ammo" and not srcDef.isSpeedloader and srcDef.ammoType ~= "Grenade" and srcDef.ammoType ~= "__ACTIVE__" and not target.isSlot then
                 local td = E.GetDef and E.GetDef(target.item.id)
-                if td and td.cat == "mag" and E.CanAmmoFeedCaliber and td.realCal and E.CanAmmoFeedCaliber(srcDef, td.realCal) then
-                    net.Start("ZDF_Ext_MagPackReq")
-                        net.WriteString(target.from); net.WriteString(target.item.uid)
-                        net.WriteString(ds.from); net.WriteString(ds.uid)
-                    net.SendToServer()
-                    return
+                if td and td.cat == "mag" and td.realCal then
+                    if E.CanAmmoFeedCaliber and E.CanAmmoFeedCaliber(srcDef, td.realCal) then
+                        net.Start("ZDF_Ext_MagPackReq")
+                            net.WriteString(target.from); net.WriteString(target.item.uid)
+                            net.WriteString(ds.from); net.WriteString(ds.uid)
+                        net.SendToServer()
+                        return
+                    elseif srcDef.isAmmoBox and E.CanUnpackFeedCaliber and E.CanUnpackFeedCaliber(srcDef, td.realCal) then
+                        notification.AddLegacy("Сначала распакуйте коробку с патронами (ПКМ → Распаковать или двойной клик)!", NOTIFY_ERROR, 4)
+                        return
+                    end
                 end
             end
 
@@ -4336,6 +4921,26 @@ function PANEL:OnMouseReleased(mc)
                         net.SendToServer()
                         return
                     end
+                end
+            end
+
+            -- Прямое перетаскивание в закрытый кейс / контейнер (шприц -> кейс инъекторов, предмет -> рюкзак/разгрузка!)
+            if E._CanQuickInsertContainer and E._CanQuickInsertContainer(target.item, ds.item) then
+                local destName = nil
+                if target.isSlot and (target.slotId == "rig" or target.slotId == "backpack" or target.slotId == "pouch") then
+                    destName = target.slotId
+                elseif not target.isSlot then
+                    destName = "case:" .. target.item.uid
+                end
+                if destName and destName ~= ds.from then
+                    SendAct("move", function()
+                        net.WriteString(ds.from); net.WriteString(ds.uid)
+                        net.WriteString(destName)
+                        net.WriteUInt(0, 6); net.WriteUInt(0, 6)
+                        net.WriteBool(false)
+                        net.WriteUInt(1, 6)
+                    end)
+                    return
                 end
             end
         end
@@ -4426,6 +5031,17 @@ function PANEL:OnKeyCodePressed(key)
     if key == KEY_R and drag and not drag.isSlot then
         local d = E.GetDef and E.GetDef(drag.item.id)
         if d and d.w ~= d.h then drag.rot = not drag.rot end
+    elseif (key == KEY_5 or key == KEY_6 or key == KEY_7 or key == KEY_8) and lastHoverHit and not lastHoverHit.isSlot and not lastHoverHit.isTrader and (lastHoverHit.from == "pockets" or lastHoverHit.from == "rig") then
+        local dd = E.GetDef and E.GetDef(lastHoverHit.item.id)
+        if dd and (dd.cat == "med" or dd.cat == "food" or dd.cat == "ammo" or dd.isGrenade) then
+            local slotIdx = (key == KEY_5 and 1) or (key == KEY_6 and 2) or (key == KEY_7 and 3) or 4
+            local uidBind, fromBind = lastHoverHit.item.uid, lastHoverHit.from
+            SendAct("hotbar_set", function()
+                net.WriteUInt(slotIdx, 4)
+                net.WriteString(uidBind)
+                net.WriteString(fromBind)
+            end)
+        end
     elseif key == KEY_H then
         if activeTab == "health" then self:CloseScreen()
         else if E.PlayUISound then E.PlayUISound("ui_tab") end; SwitchTab("health") end

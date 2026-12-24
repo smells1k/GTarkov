@@ -1368,10 +1368,66 @@ function E.AmmoItemForAmmoName(ammoName)
     return "ammo_univ"
 end
 
+-- Автоматическая регистрация 33 одиночных патронов (round_*) и разметка всех закрытых коробок/пачек/цинков (isAmmoBox = true)!
+-- В магазины, дробовики и патронник заряжаются ТОЛЬКО одиночные патроны (сначала распакуй коробку: ПКМ / 2×клик).
+E.CALIBER_TO_ROUND = E.CALIBER_TO_ROUND or {}
+do
+    local boxIds = {}
+    for id, d in pairs(E.Items) do
+        if d and d.cat == "ammo" and d.roundMesh and d.roundIcon and not d.isLooseRound and not d.isSpeedloader and d.ammoType ~= "__ACTIVE__" and d.ammoType ~= "Grenade" and d.ammoType ~= "RPG_Round" then
+            boxIds[#boxIds + 1] = id
+        end
+    end
+    table.sort(boxIds)
+    for _, id in ipairs(boxIds) do
+        local d = E.Items[id]
+        local rid = d.roundMesh
+        d.isAmmoBox = true
+        d.unpackTo = rid
+        if d.desc and not string.find(d.desc, "Распакуйте", 1, true) then
+            d.desc = d.desc .. " • Закрытая пачка (сначала распакуйте!)"
+        end
+        if not E.Items[rid] then
+            local cal = d.caliber or ""
+            local rName
+            if cal == "12×70" then rName = "Картечь 12×70 (патр.)"
+            elseif cal == "20×70" then rName = "Патрон 20×70 мм"
+            elseif cal == "23×75" then rName = "Патрон 23×75R"
+            elseif cal == "40×46" then rName = "Выстрел 40×46 мм HE"
+            else rName = "Патрон " .. cal end
+            E.Items[rid] = {
+                name         = rName,
+                cat          = "ammo",
+                isLooseRound = true,
+                hideTrader   = true,
+                caliber      = cal,
+                w            = 1,
+                h            = 1,
+                maxStack     = math.max(d.maxStack or 60, (cal == "40×46" and 18) or (cal == "23×75" and 24) or 60),
+                packAmt      = 1,
+                weight       = d.weight or 0.015,
+                ammoType     = d.ammoType,
+                price        = math.Round((d.price or 1) * 0.98, 2),
+                tier         = d.tier or 1,
+                icon         = d.roundIcon,
+                roundIcon    = d.roundIcon,
+                roundMesh    = rid,
+                model        = d.model,
+                desc         = "Одиночные патроны (" .. cal .. ") — готовы для зарядки магазинов, дробовиков и патронника.",
+            }
+        end
+        if not d.legacyAmmo and not string.find(id, "_60$", 1, false) and not string.find(id, "_100$", 1, false) and d.caliber then
+            E.CALIBER_TO_ROUND[d.caliber] = rid
+        elseif d.caliber and not E.CALIBER_TO_ROUND[d.caliber] then
+            E.CALIBER_TO_ROUND[d.caliber] = rid
+        end
+    end
+end
+
 function E.GetLootPoolByTier(maxTier)
     local out = {}
     for id, d in pairs(E.Items) do
-        if (d.tier or 1) <= maxTier then
+        if (d.tier or 1) <= maxTier and not d.isLooseRound and not d.hideTrader then
             out[#out + 1] = id
         end
     end

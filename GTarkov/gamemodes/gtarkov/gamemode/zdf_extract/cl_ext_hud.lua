@@ -488,22 +488,32 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
         draw.SimpleText(string.format("ГЕРКУЛЕС (+18 кг / +15%% урон) • %dс", math.ceil(hercRem)), "ZDF_Ext_Tiny", bx + 10, by - 15, Color(232, 208, 154), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 
-    -- 3. Быстрые слоты [5-8] (только карманы + разгрузка!)
+    -- 3. Быстрые слоты [5-8] (ручные бинды из prof.hotbar, только карманы + разгрузка!)
     local prof = st.prof
     if prof then
-        local quick = {}
-        for _, gn in ipairs({ "pockets", "rig" }) do
-            local g = G.GetContainer(prof, gn)
-            if g and g.items then
-                for _, it in ipairs(g.items) do
-                    local d = E.GetDef(it.id)
-                    if d and (d.cat == "med" or d.cat == "food" or d.cat == "ammo" or d.isGrenade) then
-                        quick[#quick + 1] = { item = it, def = d }
-                        if #quick >= 4 then break end
+        local function findHotbarHudItem(uid)
+            if not isstring(uid) or uid == "" then return nil end
+            for _, gn in ipairs({ "pockets", "rig" }) do
+                local g = G.GetContainer(prof, gn)
+                if g and g.items then
+                    for _, it in ipairs(g.items) do
+                        if it.uid == uid then
+                            local d = E.GetDef(it.id)
+                            if d and (d.cat == "med" or d.cat == "food" or d.cat == "ammo" or d.isGrenade) then
+                                return { item = it, def = d }
+                            end
+                            return nil
+                        end
                     end
                 end
             end
-            if #quick >= 4 then break end
+            return nil
+        end
+        local quick = {}
+        local hb = istable(prof.hotbar) and prof.hotbar or {}
+        for i = 1, 4 do
+            local u = hb[tostring(i)] or hb[i]
+            quick[i] = findHotbarHudItem(u)
         end
         local qSize = 52
         local qGap = 6
