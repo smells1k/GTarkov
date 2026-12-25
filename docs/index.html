@@ -3067,19 +3067,22 @@
   <section class="block" id="live-icons">
     <div class="sec-head">
       <div>
-        <div class="sec-kicker" data-edit="live_kicker" data-edit-mode="text">// ОБНОВЛЕНО • HUB-V5.2.2</div>
+        <div class="sec-kicker" data-edit="live_kicker" data-edit-mode="text">// ОБНОВЛЕНО • HUB-V5.9.5</div>
         <h2 class="sec-title" data-edit="live_title" data-edit-mode="text">Живые 3D-иконки с навесами</h2>
       </div>
-      <p class="sec-note" data-edit="live_note">Успешно реализовали динамический рендер оружия со всеми установленными обвесами для паков ARC9 / EFT и MW Base (<code>mg_*</code>).</p>
+      <p class="sec-note" data-edit="live_note">Для <b>ARC9 / EFT</b> динамический рендер со всеми обвесами работает. Для <b>MW Base</b> (<code>mg_*</code>) стабилизировать 3D-иконки <b>не получилось</b> — они отключены, показываются 2D-иконки.</p>
     </div>
 
     <div class="live-panel">
       <div class="live-top">
         <p class="live-lead" data-edit="live_lead">
-          <strong>Готово для ARC9 / EFT и MW Base!</strong> Нам удалось сделать живые 3D-иконки с навесами прямо в схроне и слотах инвентаря:
-          ствол рендерится в реальном виде со всеми прицелами, цевьями, рукоятками, ЛЦУ, глушителями, магазинами и даже со снятым магазином.
+          <strong>Готово для ARC9 / EFT. Для MW Base — не получилось.</strong> Живые 3D-иконки с навесами прямо в схроне и слотах инвентаря
+          работают для паков <code>arc9_eft_*</code>: ствол рендерится в реальном виде со всеми прицелами, цевьями, рукоятками, ЛЦУ, глушителями,
+          магазинами и даже со снятым магазином. А вот оружие <b>MW Base</b> (<code>mg_*</code>) так и не удалось заставить выглядеть нормально —
+          у этих моделей нет костей дула и приклада, поэтому часть стволов встаёт вертикально. <b>3D-иконки MW отключены полностью</b>
+          (<code>zdf_ti_mw_icons 0</code>), вместо них — обычные 2D-иконки.
         </p>
-        <span class="live-badge-ok">ARC9 / EFT + MW BASE — реализовано</span>
+        <span class="live-badge-ok">ARC9 / EFT — реализовано • MW BASE — 3D ОТКЛЮЧЁН</span>
       </div>
 
       <div class="live-grid">
@@ -3104,10 +3107,10 @@
         <article class="live-card live-card-ok">
           <div class="live-card-top">
             <span class="mono">03 • MW BASE (mg_*)</span>
-            <span class="badge badge-req">Готово</span>
+            <span class="badge badge-next">Не получилось</span>
           </div>
-          <h4 data-edit="live_c3_title" data-edit-mode="text">MW Base с обвесами</h4>
-          <p data-edit="live_c3_desc">Реализован динамический рендер длинноствольных сборок MW Base (<code>mg_*</code> / <code>mg_base</code>) со всеми установленными обвесами и авто-ориентацией дула влево (<code>zdf_live_icons_mw 1</code>).</p>
+          <h4 data-edit="live_c3_title" data-edit-mode="text">MW Base — 3D отключён</h4>
+          <p data-edit="live_c3_desc">Рендер сборок MW Base (<code>mg_*</code> / <code>mg_base</code>) отключён: у world-моделей <b>нет костей дула и приклада</b> (<code>muzB=nil</code>, <code>rearB=nil</code> — есть только <code>tag_reflex</code> и <code>tag_mag_attach</code>), ось ствола строится по габаритам меша, и часть стволов ложится вертикально — в широкой ячейке вместо оружия получалась узкая полоска. Ракурс правился 8 раз (V5.8.2–V5.9.4), все попытки откачены. Для MW теперь 2D-иконки, вернуть 3D можно командой <code>zdf_ti_mw_icons 1</code>.</p>
         </article>
       </div>
 
@@ -3117,8 +3120,8 @@
           <div class="live-bar-track"><div class="live-bar-fill fill-ok" style="width:100%"></div></div>
         </div>
         <div class="live-bar-item">
-          <div class="row"><span>MW Base (mg_*)</span><em style="color:#f0f0ec">100% готово</em></div>
-          <div class="live-bar-track"><div class="live-bar-fill fill-ok" style="width:100%"></div></div>
+          <div class="row"><span>MW Base (mg_*)</span><em style="color:#d8b46a">Отключено • не получилось</em></div>
+          <div class="live-bar-track"><div class="live-bar-fill fill-gold" style="width:0%"></div></div>
         </div>
         <div class="live-bar-item">
           <div class="row"><span>CS:S (weapon_css_*)</span><em style="color:#d4d4cc">Авто-ориентация</em></div>
@@ -3126,6 +3129,15 @@
         </div>
       </div>
 
+      <div style="margin:14px 0 0;padding:14px 16px;border:1px solid rgba(216,180,106,0.38);background:rgba(216,180,106,0.07);border-radius:10px;">
+        <div style="font-family:var(--font-display);font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#d8b46a;margin-bottom:6px;">Честно: с MW Base не вышло</div>
+        <p style="margin:0;font-size:13px;line-height:1.6;color:rgba(232,232,226,0.82);">
+          Живые 3D-иконки MW Base мы делали с <code>HUB-V4.9</code> и восемь раз пытались довести (V5.8.2–V5.9.4: поворот модели, поворот камеры, авто-наклон по силуэту, повторная подгонка кадра).
+          Всё это давало то висящие навесы, то вертикальный ствол, то потерянный кадр — и было откачено. В <code>HUB-V5.9.5</code> 3D-иконки для <b>всех</b> стволов MW выключены,
+          показываются штатные 2D-иконки предметов. Механики оружия MW (обвесы, магазины, осмотр) при этом работают как раньше — отключена только иконка.
+          Если у какого-то ствола MW вместо картинки видна текстовая плашка — значит в паке нет 2D-иконки, напишите нам, добавим.
+        </p>
+      </div>
       <div class="live-foot">
         <div class="mini-chips">
           <span class="chip">РПД • 100+1</span>
@@ -3388,9 +3400,9 @@
         <div>
           <div class="compat-card-top">
             <h4 data-edit="wep_compat_2_title" data-edit-mode="text">MW Base</h4>
-            <span class="badge badge-next" data-edit="wep_compat_2_badge" data-edit-mode="text">Далее: 3D-иконки</span>
+            <span class="badge badge-next" data-edit="wep_compat_2_badge" data-edit-mode="text">3D-иконки: не получилось</span>
           </div>
-          <p data-edit="wep_compat_2_desc">Оружие Modern Warfare (<code>mg_*</code> / <code>mg_base</code>): динамические обвесы, иконки и осмотр оружия.</p>
+          <p data-edit="wep_compat_2_desc">Оружие Modern Warfare (<code>mg_*</code> / <code>mg_base</code>): динамические обвесы, магазины и осмотр оружия работают. Живые 3D-иконки <b>отключены</b> — у моделей нет костей дула/приклада, ствол вставал вертикально (<code>zdf_ti_mw_icons 0</code>).</p>
         </div>
       </article>
       <article class="eft-card compat-card">
@@ -3619,9 +3631,40 @@
       <details class="eft-card cl-entry is-latest" open>
         <summary>
           <div class="cl-sum-left">
+            <span class="cl-ver">v2.5.25</span>
+            <span class="cl-build">HUB-V5.9.5</span>
+            <span class="cl-latest-pill">LATEST</span>
+          </div>
+          <div class="cl-sum-right">
+            <span>2026-12-21</span>
+            <a class="cl-rel-link" href="https://github.com/smells1k/GTarkov/releases/tag/v2.5.25" target="_blank" rel="noopener" onclick="event.stopPropagation()">Релиз </a>
+            <span class="cl-chev">+</span>
+          </div>
+        </summary>
+        <div class="cl-body">
+          <div class="cl-group" data-cl-type="chg">
+            <span class="cl-tag chg">Не получилось</span>
+            <ul class="cl-list">
+              <li><b>3D-иконки MW Base отключены полностью</b> (<code>zdf_ti_mw_icons 0</code>): у world-моделей <code>mg_base</code> нет костей дула и приклада (<code>muzB=nil</code>/<code>rearB=nil</code>), ось ствола строится по габаритам меша, и часть стволов сборка кладёт вертикально — в широкой ячейке выходила узкая полоска (<code>occ=0.02×0.88</code>) вместо оружия. Для всех стволов MW теперь штатная 2D-иконка.</li>
+              <li><b>Откачены все попытки выправить ракурс</b> V5.8.2–V5.8.8 и V5.9.3–V5.9.4 (поворот модели, поворот камеры вокруг оси взгляда, повторная подгонка кадра) — каждая либо не меняла результат, либо делала хуже. Код наклона удалён из <code>cl_ext_eft_screen.lua</code>.</li>
+              <li>Что <b>работает</b>: 3D-иконки <code>arc9_eft_*</code> со всеми обвесами, магазины и зарядка, досылание <code>+1</code>, сброс <code>R+R</code>, обвесы и осмотр оружия MW.</li>
+            </ul>
+          </div>
+          <div class="cl-group" data-cl-type="fix">
+            <span class="cl-tag fix">Исправлено</span>
+            <ul class="cl-list">
+              <li><b>MW-выключатель 3D-иконок больше не задевает чужие паки</b>: CSS/HL2/M9K/ARC9 пистолеты снова идут своими путями (проверка базы <code>mg_*</code> / <code>GetWeaponBaseType == "mw"</code>).</li>
+              <li>Перезарядка: завершение по факту, до 3 ретраев <code>Reload()</code> без анимации, затем выдача патронов; окно <code>R+R</code> — 0.38 с.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <details class="eft-card cl-entry">
+        <summary>
+          <div class="cl-sum-left">
             <span class="cl-ver">v2.4.0</span>
             <span class="cl-build">HUB-V5.6.5</span>
-            <span class="cl-latest-pill">LATEST</span>
           </div>
           <div class="cl-sum-right">
             <span>2026-12-24</span>
