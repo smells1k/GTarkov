@@ -42,11 +42,18 @@ function TM.CanAnim()
 end
 
 -- Поиск предмета по UID во всех контейнерах игрока (включая вложенные кейсы)
-local function findItemDeep(prof, uid, allowStash)
+local function findItemDeep(prof, uid, allowStash, ply)
     if not prof or not uid then return nil, nil, nil end
     local order = allowStash and { "pouch", "pockets", "rig", "backpack", "stash" } or { "pouch", "pockets", "rig", "backpack" }
+    -- В кооп-режиме общий схрон лежит отдельной сеткой (не в prof.stash):
+    -- без этого аптечка из схрона «не находилась» и заряд не списывался.
+    local shared = nil
+    if allowStash and IsValid(ply) and E.StashGrid then
+        local ok, g2 = pcall(E.StashGrid, ply)
+        if ok and istable(g2) then shared = g2 end
+    end
     for _, gn in ipairs(order) do
-        local g = prof[gn]
+        local g = (gn == "stash" and shared) or prof[gn]
         if g and g.items then
             for _, it in ipairs(g.items) do
                 if it.uid == uid then return it, g, gn end
@@ -799,7 +806,11 @@ if SERVER then
             end
         end
         local G = E.Grid
-        local inMenuHub = (ply._zdfInHub == true)
+        -- Раньше здесь был только ply._zdfInHub == true, из-за чего на карте-бункере
+        -- (и в хабе, если флаг не выставлен) применялся анимационный путь Tarkov
+        -- Supplies: эффект шёл, а списание заряда висело на колбэке done(), который
+        -- вне рейда не вызывается. Отсюда «аптечки юзаются без трат».
+        local inMenuHub = (ply._zdfInHub == true) or (E.IsSafeHub and E.IsSafeHub(ply)) or false
         local allowStash = inMenuHub or (E.IsSafeHub and E.IsSafeHub(ply)) or (E.IsBunkerMap and E.IsBunkerMap()) or false
         local itemId = it.id
         local itemName = d.name
@@ -894,7 +905,7 @@ if SERVER then
             if TH.Sync then pcall(TH.Sync, ply) end
             local pr = E.Profiles and E.Profiles[ply]
             if pr then
-                local found, fg = findItemDeep(pr, uid, true)
+                local found, fg = findItemDeep(pr, uid, true, ply)
                 if found and fg then
                     if isPool then
                         local left = (tonumber(found.medRes) or mx) - used
@@ -945,7 +956,7 @@ if SERVER then
                 if not IsValid(ply) or not ply:Alive() then return false end
                 local pr = E.Profiles and E.Profiles[ply]
                 if not pr then return false end
-                local found = findItemDeep(pr, uid, allowStash)
+                local found = findItemDeep(pr, uid, allowStash, ply)
                 return found ~= nil and found.id == itemId
             end,
             done = function(used)
@@ -954,7 +965,7 @@ if SERVER then
                 if used <= 0.001 then return end
                 local pr = IsValid(ply) and E.Profiles and E.Profiles[ply]
                 if not pr then return end
-                local found, fg = findItemDeep(pr, uid, allowStash)
+                local found, fg = findItemDeep(pr, uid, allowStash, ply)
                 if not found or not fg then return end
                 if isPool then
                     local left = (tonumber(found.medRes) or mx) - used

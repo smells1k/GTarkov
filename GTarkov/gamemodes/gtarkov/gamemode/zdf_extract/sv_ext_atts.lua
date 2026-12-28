@@ -131,13 +131,26 @@ end
 local function isSkippedArcSlot(sl)
     local catStr = istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or "")
     local cl = string.lower(catStr)
-    return string.find(cl, "universal_camo", 1, true)
+    if string.find(cl, "universal_camo", 1, true)
         or string.find(cl, "charm", 1, true)
         or string.find(cl, "sticker", 1, true)
         or string.find(cl, "cosmetic", 1, true)
-        or string.find(cl, "_mag", 1, true)
-        or string.find(cl, "mag_", 1, true)
         or string.find(cl, "ammo", 1, true)
+        or (string.find(cl, "extra", 1, true) and not string.find(cl, "extract", 1, true)) then
+        return true
+    end
+    if string.find(cl, "magwell", 1, true) or string.find(cl, "magcatch", 1, true)
+        or string.find(cl, "magrelease", 1, true) or string.find(cl, "magpouch", 1, true)
+        or string.find(cl, "maglock", 1, true) or string.find(cl, "magbutton", 1, true) then
+        return false
+    end
+    return string.find(cl, "_mag", 1, true)
+        or string.find(cl, "mag_", 1, true)
+        or cl == "mag"
+        or string.find(cl, "stanag", 1, true)
+        or string.find(cl, "akmag", 1, true)
+        or string.find(cl, "pmag", 1, true)
+        or string.find(cl, "glockmag", 1, true)
 end
 
 local function catOverlapArc(a, b)
@@ -192,6 +205,34 @@ local function snapshotArcTree(slotList)
     return out
 end
 
+-- ═══ EFT "extras" (доп. аксессуары/слоты) — вырезаем полностью ═══
+-- Они ломают сборку ARC9 (нулевые модели, сдвиг костей, битые элементы) и в EFT-логике
+-- не нужны: трофейные «приблуды» на стволах. Фильтруем и в пулах, и в сохранённых обвесах.
+local function isExtraAttId(attId)
+    if not isstring(attId) or attId == "" then return false end
+    local idl = string.lower(attId)
+    if string.find(idl, "eft_extra", 1, true) or string.find(idl, "_extras", 1, true) or string.find(idl, "extras_", 1, true) then return true end
+    local at = ARC9 and istable(ARC9.Attachments) and ARC9.Attachments[attId] or nil
+    if istable(at) then
+        local cs = istable(at.Category) and string.lower(table.concat(at.Category, ",")) or string.lower(tostring(at.Category or ""))
+        if string.find(cs, "extra", 1, true) and not string.find(cs, "extract", 1, true) then return true end
+    end
+    return false
+end
+E.IsExtraAttId = isExtraAttId
+
+function E.PruneExtraAtts(attMap)
+    if not istable(attMap) then return attMap end
+    for k, v in pairs(attMap) do
+        if isstring(v) and isExtraAttId(v) then
+            attMap[k] = nil
+        elseif istable(v) then
+            E.PruneExtraAtts(v)
+        end
+    end
+    return attMap
+end
+
 -- Применение установленных обвесов на живое оружие ARC9 / MW Base (официальное API: BuildSubAttachments + SendWeapon / CreateAttachmentEntity)
 function E.ApplyWeaponAttachments(ply, wep, item, force)
     if not IsValid(wep) or not item then return end
@@ -199,13 +240,18 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
     local btype = A.GetWeaponBaseType(cls)
     if not btype then return end
     local itemAtts = A.NormalizeAttMap(item.atts) or {}
+    -- чистим EFT-extras, которые могли попасть в профиль раньше (иначе ствол остаётся поломанным)
+    if E.PruneExtraAtts then E.PruneExtraAtts(itemAtts) end
     item.atts = (not table.IsEmpty(itemAtts)) and itemAtts or nil
 
     local magDef = (item.magItemId and E.GetDef) and E.GetDef(item.magItemId) or nil
     local wantMagAtt = (magDef and isstring(magDef.magAttId) and magDef.magAttId ~= "") and magDef.magAttId or ""
+    local wantMagCap = math.floor(tonumber((magDef and magDef.magCap) or item.magCap) or 0)
+    local wantMagHint = (magDef and isstring(magDef.name) and string.find(string.lower(magDef.name), "big", 1, true)) and "bigstick" or ""
     if wep.SetNW2String then wep:SetNW2String("ZDF_MagAttId", wantMagAtt) end
+    if wep.SetNW2Int then wep:SetNW2Int("ZDF_MagCap", wantMagCap) end
 
-    local attHash = (util.TableToJSON(itemAtts) or "{}") .. "|mag:" .. wantMagAtt
+    local attHash = (util.TableToJSON(itemAtts) or "{}") .. "|mag:" .. wantMagAtt .. ":" .. tostring(wantMagCap)
     if not force and wep._zdfAppliedHash == attHash then return end
 
     wep._zdfAllowMod = true
@@ -251,10 +297,22 @@ function E.ApplyWeaponAttachments(ply, wep, item, force)
                         if isHidden then
                             target = defCand or slDef
                         elseif isSkipped then
-                            -- Для слота магазина ставим реальный вставленный магазин из инвентаря (если есть magAttId);
-                            -- иначе сбрасываем магазины/камуфляж/чармы/стикеры на ЗАВОДСКОЙ стандарт (убираем 60-ки и моды из песочницы!)
+                            -- Для слота магазина ставим реальный вставленный магазин из инвентаря (включая кросс-семейство g17 <-> g19x по ёмкости!);
+                            -- иначе сбрасываем магазины/камуфляж/чармы/стикеры на ЗАВОДСКОЙ стандарт
                             if wantMagAtt ~= "" and E.SlotAcceptsMagAtt and E.SlotAcceptsMagAtt(sl, wantMagAtt) then
                                 target = wantMagAtt
+                            elseif wantMagCap >= 5 and E.FindMagAttForSlotAndCap and (function()
+                                local cl = string.lower(istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or ""))
+                                return (string.find(cl, "_mag", 1, true) or string.find(cl, "mag_", 1, true) or cl == "mag" or string.find(cl, "stanag", 1, true) or string.find(cl, "glockmag", 1, true))
+                                    and not (string.find(cl, "ammo", 1, true) or string.find(cl, "magwell", 1, true) or string.find(cl, "magcatch", 1, true) or string.find(cl, "magrelease", 1, true))
+                            end)() then
+                                local fbAtt = E.FindMagAttForSlotAndCap(sl, wantMagCap, wantMagHint)
+                                if fbAtt then
+                                    target = fbAtt
+                                    if wep.SetNW2String and fbAtt ~= wantMagAtt then wep:SetNW2String("ZDF_MagAttId", fbAtt) end
+                                else
+                                    target = (defNode ~= nil) and (defCand or slDef) or slDef
+                                end
                             elseif defNode ~= nil then
                                 target = defCand or slDef
                             else
@@ -873,4 +931,101 @@ timer.Create("ZDF_Ext_BlockCustomServer", 0.25, 0, function()
             end
         end
     end
+end)
+
+
+-- ══════════════════════════════════════════════════════════════════════════════
+-- zdf_att_debug <подстрока>  — показать, ЧТО система знает о конкретных обвесах:
+-- существует ли деталь в ARC9/MW, как она классифицирована, попадает ли в пул
+-- торговца/бараходки и подходит ли под личное оружие. Пример: zdf_att_debug usp
+-- ══════════════════════════════════════════════════════════════════════════════
+concommand.Add("zdf_att_debug", function(ply, cmd, args)
+    local need = string.lower(table.concat(args or {}, " "))
+    local lines = {}
+    local function say(fmt, ...) lines[#lines + 1] = string.format(fmt, ...) end
+
+    -- PrintMessage(HUD_PRINTCONSOLE) режет сообщения по 255 байт — шлём пачками
+    local function flushConsole()
+        if not IsValid(ply) then return end
+        local buf, total = nil, 0
+        for _, ln in ipairs(lines) do
+            if not buf or (total + #ln + 1) > 190 then
+                if buf then ply:PrintMessage(HUD_PRINTCONSOLE, buf) end
+                buf, total = ln, #ln
+            else
+                buf = buf .. "\n" .. ln
+                total = total + #ln + 1
+            end
+        end
+        if buf then ply:PrintMessage(HUD_PRINTCONSOLE, buf) end
+    end
+
+    local A = E.Atts
+    if not A or not A.GetDef then say("[ZDF] E.Atts недоступен") flushConsole() return end
+
+    local poolSet = {}
+    if A.BuildLootPool then
+        for _, id in ipairs(A.BuildLootPool(4, nil, nil)) do poolSet[id] = true end
+    end
+
+    local total, found = 0, 0
+    local scan = { { bt = "arc9", tbl = ARC9 and ARC9.Attachments }, { bt = "mw", tbl = MW_ATTS } }
+    for _, src in ipairs(scan) do
+        if istable(src.tbl) then
+            for aid, raw in pairs(src.tbl) do
+                total = total + 1
+                local nm = tostring((istable(raw) and (raw.ShortName or raw.PrintName)) or "")
+                local cat = istable(raw) and (istable(raw.Category) and table.concat(raw.Category, ",") or tostring(raw.Category or "")) or "?"
+                local idl = string.lower(tostring(aid))
+                local hit = (need == "") or string.find(idl, need, 1, true) or string.find(string.lower(nm), need, 1, true)
+                    or string.find(string.lower(cat), need, 1, true)
+                if hit then
+                    found = found + 1
+                    if found <= 60 then
+                        local itemId = A.MakeItemId(src.bt, aid)
+                        local d = A.GetDef(itemId)
+                        say("%s | %s [%s] cat=%s | kind=%s (%s) tier=%s | ignored=%s | %s",
+                            src.bt, tostring(aid), nm, cat,
+                            tostring(d and d.attKind or "?"), tostring(d and d.attKindLbl or "?"),
+                            tostring(d and d.tier or "?"), tostring(A.IsIgnoredAtt(src.bt, aid, raw)),
+                            poolSet[itemId] and "В ПУЛЕ" or "НЕТ")
+                    end
+                end
+            end
+        end
+    end
+    say("--- найдено %d из %d обвесов по '%s' ---", found, total, need)
+
+    -- Оружие: показать ВСЕ категории и КТО в них реально вставляется (тут сразу видно глушители)
+    if A.GetWeaponBaseType then
+        local shown = 0
+        for _, w in ipairs(weapons.GetList() or {}) do
+            if shown >= 2 then break end
+            if istable(w) and isstring(w.ClassName) then
+                local cl = string.lower(w.ClassName)
+                if need ~= "" and string.find(cl, need, 1, true) and A.GetWeaponBaseType(w.ClassName) then
+                    shown = shown + 1
+                    local cats = (A.GetWeaponAllCats and A.GetWeaponAllCats(w.ClassName)) or {}
+                    local idx = (A.GetCatIndex and A.GetCatIndex()) or {}
+                    local catList = {}
+                    for c in pairs(cats) do catList[#catList + 1] = c end
+                    table.sort(catList)
+                    say("[WEAPON] %s — категорий: %d", w.ClassName, #catList)
+                    for _, c in ipairs(catList) do
+                        local cands = idx[c] or {}
+                        local names = {}
+                        for k = 1, math.min(#cands, 6) do
+                            local aid = cands[k]
+                            local d2 = A.GetDef(A.MakeItemId("arc9", aid))
+                            names[#names + 1] = aid .. (d2 and (" [" .. tostring(d2.attKindLbl or "?") .. "]") or "")
+                        end
+                        say("   %s (%d): %s", c, #cands, table.concat(names, ", "))
+                    end
+                end
+            end
+        end
+    end
+
+    flushConsole()
+    MsgN("[zdf_att_debug]\n" .. table.concat(lines, "\n"))
 end)

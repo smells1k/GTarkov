@@ -44,7 +44,9 @@ hook.Add("InitPostEntity", "ZDF_Ext_SharktonicSVInit", function()
         local hasTH = (TarkovHealth ~= nil) and "OK" or "no"
         local hasTC = (TarkovSupplies ~= nil) and "OK" or "no"
         local hasTI = (file and file.Exists("materials/tarkov_inventory/slot_fill.png", "GAME")) and "OK" or "no"
-        print(string.format("[GTarkov Sharktonic] Сервер (обязательная тройка): Health=%s, Consumables=%s, TI-assets=%s", hasTH, hasTC, hasTI))
+        if E.Dbg then
+            E.Dbg(string.format("[GTarkov Sharktonic] Сервер (обязательная тройка): Health=%s, Consumables=%s, TI-assets=%s", hasTH, hasTC, hasTI))
+        end
     end)
 end)
 

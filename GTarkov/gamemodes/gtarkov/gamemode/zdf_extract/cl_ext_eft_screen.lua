@@ -190,6 +190,33 @@ local function Hatch(x, y, w, h)
     end
 end
 
+-- Штриховка «НЕ ОБЫСКАНО»: паттерн аддона tarkov_inventory (если есть) + ГАРАНТИРОВАННЫЕ
+-- диагональные полосы кодом. Линии обрезаются по прямоугольнику, поэтому видны всегда.
+local function StripeHatch(x, y, w, h, step, lineCol)
+    if w <= 0 or h <= 0 then return end
+    surface.SetDrawColor(13, 15, 16, 245)
+    surface.DrawRect(x, y, w, h)
+    if MAT.Fill then
+        local t = math.max(8, S(56))
+        surface.SetMaterial(MAT.Fill)
+        surface.SetDrawColor(255, 255, 255, 190)
+        surface.DrawTexturedRectUV(x, y, w, h, 0, 0, w / t, h / t)
+    end
+    local st = math.max(5, step or S(11))
+    surface.SetDrawColor(lineCol or Color(72, 76, 77, 255))
+    local d = -h
+    while d < w do
+        local t0 = math.max(0, -d)
+        local t1 = math.min(h, w - d)
+        if t1 > t0 then
+            surface.DrawLine(x + d + t0, y + t0, x + d + t1, y + t1)
+        end
+        d = d + st
+    end
+    surface.SetDrawColor(92, 96, 96, 235)
+    surface.DrawOutlinedRect(x, y, w, h, 1)
+end
+
 local function DrawPattern(mat, x, y, w, h, tile, a)
     if not mat then return end
     tile = math.max(2, math.Round(tile))
@@ -807,7 +834,7 @@ local function BakeSingleModel(entry)
     local bb = math.Round(10 * (1 - ba) + bg.b * ba)
 
     local crc = util.CRC and util.CRC(key) or tostring(math.random(1, 999999))
-    local rtName = "zdf_ti_ic5_" .. crc
+    local rtName = "zdf_ti_ic7_" .. crc
     local flags = bit and bit.bor and bit.bor(4, 8) or 0
     local rt = GetRenderTargetEx(rtName, rtW, rtH,
         RT_SIZE_NO_CHANGE, MATERIAL_RT_DEPTH_SEPARATE, flags, 0, IMAGE_FORMAT_RGBA8888)
@@ -859,13 +886,14 @@ local function BakeSingleModel(entry)
         cam.End3D()
     end
 
-    -- 2D пиксельный авто-зум (один раз при запекании!):
-    -- проход 1 на хром-ключе (255,0,255) -> реальный bbox пикселей -> доводка ровно до 84% ячейки!
+    -- 2D пиксельный авто-зум с фильтрацией одиночных выбросов/шума (строки и колонки с < 2 пикселями при fine игнорируются!)
     local function scanChromaBBox(fine)
         render.CapturePixels()
         local stepX = fine and 2 or math.max(2, math.floor(rtW / 44))
         local stepY = fine and 2 or math.max(2, math.floor(rtH / 44))
         local diffMin = (liveAsm and fine) and 56 or 36
+        local rowHits, colHits = {}, {}
+        local totalHits = 0
         local minX, maxX, minY, maxY
         for py = 0, rtH - 1, stepY do
             for px = 0, rtW - 1, stepX do
@@ -873,12 +901,37 @@ local function BakeSingleModel(entry)
                 if pr and pg and pb then
                     local diff = math.abs(pr - 255) + pg + math.abs(pb - 255)
                     if diff > diffMin then
+                        totalHits = totalHits + 1
+                        rowHits[py] = (rowHits[py] or 0) + 1
+                        colHits[px] = (colHits[px] or 0) + 1
                         if not minX or px < minX then minX = px end
                         if not maxX or px > maxX then maxX = px end
                         if not minY or py < minY then minY = py end
                         if not maxY or py > maxY then maxY = py end
                     end
                 end
+            end
+        end
+        if not minX or totalHits < 2 then return nil, nil, nil, nil end
+        -- Отсекаем одиночные шумовые пиксели/шейдерный мусор на краях (частая причина отдаления Glock без магазина!)
+        if fine and totalHits >= 16 then
+            local minRow = (totalHits >= 60) and 2 or 1
+            local minCol = (totalHits >= 60) and 2 or 1
+            local fMinX, fMaxX, fMinY, fMaxY
+            for py, cnt in pairs(rowHits) do
+                if cnt >= minRow then
+                    if not fMinY or py < fMinY then fMinY = py end
+                    if not fMaxY or py > fMaxY then fMaxY = py end
+                end
+            end
+            for px, cnt in pairs(colHits) do
+                if cnt >= minCol then
+                    if not fMinX or px < fMinX then fMinX = px end
+                    if not fMaxX or px > fMaxX then fMaxX = px end
+                end
+            end
+            if fMinX and fMaxX and fMinY and fMaxY and fMaxX > fMinX and fMaxY > fMinY then
+                return fMinX, fMaxX, fMinY, fMaxY
             end
         end
         return minX, maxX, minY, maxY
@@ -892,10 +945,10 @@ local function BakeSingleModel(entry)
         pushed = true
         if liveAsm then
             -- Чистый левый профиль Vector(0, 1, 0.02): дуло всегда смотрит влево, как у всех MW/EFT иконок!
-            -- Точная 6-итерационная пиксельная доводка дальности (по умолчанию 92% по ширине, 88% по высоте).
+            -- Проверенный авто-зум HUB-V5.7.2 (6 итераций) + фильтр шумовых пикселей в scanChromaBBox.
             local bestDir = Vector(0, 1, 0.02)
             local rad = math.max(rSize:Length() * 0.5, 14.0)
-            local pDist = math.Clamp(rad * 2.2, 85.0, 220.0)
+            local pDist = math.Clamp(rad * 2.2, 20.0, 220.0)   -- было 85.0: пистолет без магазина из-за этого уезжал в даль
             local targetW = (E.LiveIcons and E.LiveIcons.GetFill and E.LiveIcons.GetFill()) or 0.92
             local targetH = math.Clamp(targetW - 0.04, 0.66, 0.92)
             if isRot then
@@ -1032,6 +1085,21 @@ local function ProcessBakeQueue(maxPerFrame)
     end
 end
 
+-- Фолбэк 2D-иконки: сначала по def, затем по классу оружия (E.WEAPON_ICONS).
+-- Нужен, когда 3D-запекание для ствола недоступно/провалилось: ячейка не должна
+-- оставаться пустой (жалоба «пустая ячейка у Glock 17»).
+local function FallbackIconMat(def, itemId)
+    local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
+    if mat then return mat end
+    local cls = (E.WeaponClassOf and itemId and E.WeaponClassOf(itemId)) or (def and def.cls) or nil
+    if cls and E.WEAPON_ICONS and E.WEAPON_ICONS[cls] then
+        local path = string.gsub(E.WEAPON_ICONS[cls], "^materials/", "")
+        local m = Material(path, "smooth")
+        if m and not m:IsError() then return m end
+    end
+    return nil
+end
+
 local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip, item, isTraderCard)
     if not def then return end
     if clip and (y + h <= Y(clip[2]) or y >= Y(clip[4])) then return end
@@ -1044,14 +1112,42 @@ local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip,
             liveBase = lb
         end
     end
-    local useLive = (liveBase ~= nil)
+    -- Если модели ствола нет на клиенте (или она битая), реnder в RT даёт пустую
+    -- текстуру: ячейка выглядит ПУСТОЙ, хотя запекание «успешно». Такие стволы
+    -- (напр. Glock 17) рисуем 2D-PNG вместо 3D.
+    local modelOk = true
+    if def.model and def.model ~= "" and util and util.IsValidModel then
+        modelOk = util.IsValidModel(def.model) and true or false
+    end
+    local useLive = (liveBase ~= nil) and modelOk
+    -- MW-пистолеты: 3D-иконка отключена (zdf_ti_mw_pistols 0). Показываем 2D-иконку предмета,
+    -- а если её в аддоне нет — аккуратную текстовую плашку, но НЕ запекаем 3D-модель
+    -- (у mg_base пистолеты лежат в файле заваленными, иконка получается кривой).
+    local mwPistol2D = false
+    if not useLive and E.LiveIcons and (E.LiveIcons.IsMwNo3D or E.LiveIcons.IsMwPistol) then
+        local pcls = (E.WeaponClassOf and E.WeaponClassOf(itemId)) or def.cls
+        local psw = (weapons and weapons.GetStored and pcls) and weapons.GetStored(pcls) or nil
+        local chk = E.LiveIcons.IsMwNo3D or E.LiveIcons.IsMwPistol
+        mwPistol2D = chk(pcls, def, psw) and true or false
+    end
     if not useLive then
-        local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
+        local mat = FallbackIconMat(def, itemId)
         if mat then
             DrawItemIcon(mat, x, y, w, h, rot, alpha, def)
             return
         end
+        if mwPistol2D then
+            local a = (alpha or 255) / 255
+            draw.RoundedBox(4, x, y, w, h, Color(16, 17, 20, math.Round(150 * a)))
+            surface.SetDrawColor(70, 72, 78, math.Round(200 * a))
+            surface.DrawOutlinedRect(x, y, w, h, 1)
+            local nm = fitText and fitText(def.name or def.cls or "?", "ZDF_Ext_Tiny", w - 8) or (def.name or "?")
+            draw.SimpleText(nm, "ZDF_Ext_Tiny", x + w * 0.5, y + h * 0.5,
+                Color(214, 218, 226, math.Round(235 * a)), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         if not def.model or def.model == "" then return end
+        if not modelOk then return end   -- модели нет: 3D не запекаем, остаёмся на PNG
     end
     local key = useLive and E.LiveIcons.BuildKey(itemId, item, isRot, def) or (tostring(itemId or def.id or def.attId or def.model) .. (isRot and ":R" or ":N"))
     local cached = rtMatCache[key]
@@ -1061,17 +1157,14 @@ local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip,
             rtBakeQueue[#rtBakeQueue + 1] = { key = key, itemId = itemId, def = def, isRot = isRot, item = item, liveArc9 = useLive, liveBase = liveBase }
         end
         -- Пока живая 3D-иконка запекается в очереди (1 кадр), временно показываем штатную PNG, чтобы ячейка не мигала пустой!
-        if useLive then
-            local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
-            if mat then DrawItemIcon(mat, x, y, w, h, rot, alpha, def) end
-        end
+        local mat = FallbackIconMat(def, itemId)
+        if mat then DrawItemIcon(mat, x, y, w, h, rot, alpha, def) end
         return
     end
     if cached == false then
-        if useLive then
-            local mat = E.GetIconMaterial and E.GetIconMaterial(def) or nil
-            if mat then DrawItemIcon(mat, x, y, w, h, rot, alpha, def) end
-        end
+        -- запекание не удалось: показываем PNG по классу, а не пустую ячейку
+        local mat = FallbackIconMat(def, itemId)
+        if mat then DrawItemIcon(mat, x, y, w, h, rot, alpha, def) end
         return
     end
     -- Сохраняем реальное соотношение сторон запечённой текстуры (2×1 пистолет/автомат в квадратном HOLSTER/SELL_DECK больше НЕ сжимается!)
@@ -1084,6 +1177,9 @@ local function DrawItemVisual(parent, itemId, def, x, y, w, h, rot, alpha, clip,
     surface.SetDrawColor(255, 255, 255, alpha or 255)
     surface.DrawTexturedRect(x + (w - iw) * 0.5, y + (h - ih) * 0.5, iw, ih)
 end
+
+E.DrawItemVisual = DrawItemVisual
+E.ProcessIconBakeQueue = ProcessBakeQueue
 
 -- ── Подсветка совместимости (оружие ↔ магазины ↔ патроны ↔ обвесы/плиты) ──
 local COMPAT_PALETTE = {
@@ -1414,6 +1510,8 @@ local function SwitchTab(newTab)
 end
 
 local function SendAct(act, fn)
+    -- Чужой сет: смотрим, но НИЧЕГО не отправляем (иначе действия ушли бы в свой профиль)
+    if E.ViewProf and E.ViewProf._viewOnly then return end
     net.Start("ZDF_Ext_Action")
         net.WriteString(act)
         if fn then fn() end
@@ -1430,6 +1528,7 @@ local function InClip(clip, mx, my)
 end
 
 local function GetProf()
+    if E.ViewProf then return E.ViewProf end          -- режим «чужой сет» (только чтение)
     return E.ClientState and E.ClientState.prof or nil
 end
 
@@ -2130,6 +2229,19 @@ local function GetCachedModsCount(it)
 end
 
 local function DrawItemCell(it, fromName, ix, iy, iw, ih, cell, clip, inWin)
+    -- Засекреченный предмет (идёт обыск): габариты видны, содержимое — нет
+    if it.hidden then
+        local hbw, hbh = iw * cell, ih * cell
+        if clip and (iy + hbh <= Y(clip[2]) or iy >= Y(clip[4])) then return end
+        StripeHatch(ix, iy, hbw, hbh, math.max(7, math.floor(cell * 0.34)),
+            it.searching and Color(150, 128, 74, 255) or nil)
+        if hbw >= S(18) and hbh >= S(18) then
+            draw.SimpleText("?", "ZDFTI.Big", ix + hbw / 2, iy + hbh / 2,
+                it.searching and Color(240, 214, 150, 240) or Color(168, 172, 168, 225),
+                TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+        return
+    end
     local d = E.GetDef and E.GetDef(it.id) or nil
     if not d then return end
     local bw, bh = iw * cell, ih * cell
@@ -2319,6 +2431,16 @@ end
 local TAB_PITCH, TAB_Y, TAB_H = 178, 11, 29
 local function GetTabsDef()
     local st = E.ClientState
+    -- Чужой сет: единственная вкладка со именем владельца, остальные недоступны
+    if E.ViewProf then
+        local nm = tostring(E.ViewProf.nick or "?")
+        surface.SetFont("ZDFTI.Tab")
+        local maxw = S(150)
+        while #nm > 3 and surface.GetTextSize(nm) > maxw do
+            nm = string.sub(nm, 1, #nm - 2)
+        end
+        return { { id = "gear", name = "СЕТ: " .. string.upper(nm), icon = MAT.TabGear, iconOn = MAT.TabGearOn } }
+    end
     local list = {
         { id = "gear", name = "СНАРЯЖЕНИЕ", icon = MAT.TabGear, iconOn = MAT.TabGearOn },
     }
@@ -2954,22 +3076,59 @@ local function DrawRightColumn(prof, mx, my)
     local cont = st.container
 
     if cont and cont.grid then
+        local sInfo = cont.search
+        local scanning = (sInfo and sInfo.scanning and not sInfo.done) and true or false
+        local searched = (sInfo and sInfo.done) and true or false
+        local foundN = sInfo and (sInfo.found or 0) or 0
+
         Header(string.upper(cont.title or "LOOT"), X(1248), Y(56), S(510))
-        local ta = { x = X(1766), y = Y(54), w = S(128), h = S(24) }
-        hitTakeAllRect = ta
-        local over = InRect(ta, mx, my)
-        Box(ta.x, ta.y, ta.w, ta.h, over and Color(62, 128, 78, 240) or Color(42, 86, 54, 235), Color(118, 206, 134))
-        draw.SimpleText("ВЗЯТЬ ВСЁ", "ZDFTI.Item", ta.x + ta.w / 2, ta.y + ta.h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        if scanning then
+            -- Фаза 1: кнопки нет, справа спиннер поиска
+            hitTakeAllRect = nil
+            local spin = ({ "-", "\\", "|", "/" })[(math.floor(RealTime() * 8) % 4) + 1]
+            FastText("ИДЁТ ПОИСК " .. spin, "ZDFTI.Item", X(1894), Y(66),
+                Color(232, 212, 160), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+        else
+            local ta = { x = X(1766), y = Y(54), w = S(128), h = S(24) }
+            hitTakeAllRect = ta
+            local over = InRect(ta, mx, my)
+            local canTake = searched or foundN > 0
+            Box(ta.x, ta.y, ta.w, ta.h,
+                canTake and (over and Color(62, 128, 78, 240) or Color(42, 86, 54, 235)) or Color(30, 32, 32, 220),
+                canTake and Color(118, 206, 134) or COL.boxLine)
+            local taTxt = searched and "ВЗЯТЬ ВСЁ" or ((foundN > 0) and string.format("ВЗЯТЬ (%d)", foundN) or "ОБЫСК…")
+            draw.SimpleText(taTxt, "ZDFTI.Item", ta.x + ta.w / 2, ta.y + ta.h / 2,
+                canTake and color_white or COL.ctxDim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
 
         local cClip = { RIGHT_CLIP[1], RIGHT_CLIP[2] + 34, RIGHT_CLIP[3], RIGHT_CLIP[4] }
         render.SetScissorRect(X(cClip[1]), Y(cClip[2]), X(cClip[3]), Y(cClip[4]), true)
         local g = cont.grid
         local cols = math.max(1, g.w or 6)
         local cSz = math.min(CellSize(), math.floor(S(640) / cols))
-        local bot = DrawGridBlock("container", g, X(1248), Y(86 - rightScroll / s), cSz, cClip, nil)
+        if scanning then
+            -- Слоты ещё не раскрыты: вся площадь контейнера в штриховку, предметов нет
+            local rows = math.max(1, g.h or 6)
+            local gx, gy = X(1248), Y(86 - rightScroll / s)
+            local gW, gH = cols * cSz, rows * cSz
+            StripeHatch(gx - 2, gy - 2, gW + 4, gH + 4, math.max(8, math.floor(cSz * 0.40)))
+            surface.SetDrawColor(0, 0, 0, 140)
+            for i = 1, cols - 1 do
+                surface.DrawLine(gx + i * cSz, gy, gx + i * cSz, gy + gH)
+            end
+            for j = 1, rows - 1 do
+                surface.DrawLine(gx, gy + j * cSz, gx + gW, gy + j * cSz)
+            end
+            FastText("НЕ ОБЫСКАНО", "ZDFTI.Big", gx + gW / 2, gy + gH / 2,
+                Color(200, 196, 184, 240), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            rightScrollMax = 0
+            rightScroll = 0
+        else
+            local bot = DrawGridBlock("container", g, X(1248), Y(86 - rightScroll / s), cSz, cClip, nil)
+            rightScrollMax = math.max(0, (bot - Y(86 - rightScroll / s)) - S(RIGHT_CLIP[4] - RIGHT_CLIP[2] - 40))
+            rightScroll = math.Clamp(rightScroll, 0, rightScrollMax)
+        end
         render.SetScissorRect(0, 0, 0, 0, false)
-        rightScrollMax = math.max(0, (bot - Y(86 - rightScroll / s)) - S(RIGHT_CLIP[4] - RIGHT_CLIP[2] - 40))
-        rightScroll = math.Clamp(rightScroll, 0, rightScrollMax)
         return
     end
 
@@ -3623,10 +3782,13 @@ local function CollectMedsForLimb(prof, part)
     local out = {}
     if not prof then return out end
     local seen = {}
-    local sources = { "pockets", "rig", "backpack", "pouch", "stash" }
+    local inSafe = (E.IsInMenuHub and E.IsInMenuHub()) or (E.IsSafeHub and E.IsSafeHub(LocalPlayer())) or (E.IsBunkerMap and E.IsBunkerMap()) or false
+    -- Схрон доступен только вне рейда: в рейде медикаменты берём ТОЛЬКО из карманов,
+    -- разгрузки, рюкзака и подсумка (иначе список показывал вещи, которых с собой нет)
+    local sources = { "pockets", "rig", "backpack", "pouch" }
+    if inSafe then sources[#sources + 1] = "stash" end
     local TH = (E.TM and E.TM.HasHealth and E.TM.HasHealth()) and TarkovHealth or nil
     local TSU = (E.TM and E.TM.HasSupplies and E.TM.HasSupplies()) and TarkovSupplies or nil
-    local inSafe = (E.IsInMenuHub and E.IsInMenuHub()) or (E.IsSafeHub and E.IsSafeHub(LocalPlayer())) or (E.IsBunkerMap and E.IsBunkerMap()) or false
     for _, gn in ipairs(sources) do
         local g = prof[gn]
         if g and g.items then
@@ -5177,6 +5339,10 @@ function PANEL:OnKeyCodePressed(key)
 end
 
 function PANEL:CloseScreen()
+    -- закрыли экран — выходим из режима «чужой сет», иначе свой инвентарь
+    -- откроется снова в read-only и в нём нельзя ничего двигать
+    E.ViewProf = nil
+    E.ViewProfNick = nil
     CloseCtx()
     if E.CloseAllInspectWindows then E.CloseAllInspectWindows() end
     drag = nil
@@ -5239,6 +5405,7 @@ function E.CloseInventoryIfOpen()
 end
 
 function E.OpenOrSwitchInventory(mode)
+    if E.ViewProf then E.ViewProf = nil; E.ViewProfNick = nil end   -- обычный инвентарь = свой
     if IsValid(E.InvFrame) then E.InvFrame:Close() end
     local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health" or mode == "tasks") and mode or "gear"
     if IsValid(screen) then
@@ -5252,7 +5419,8 @@ function E.OpenOrSwitchInventory(mode)
     E.OpenInventory(targetTab)
 end
 
-function E.OpenInventory(mode)
+function E.OpenInventory(mode, keepView)
+    if not keepView and E.ViewProf then E.ViewProf = nil; E.ViewProfNick = nil end
     if IsValid(E.InvFrame) then E.InvFrame:Close() end
     local targetTab = (mode == "trader" or mode == "flea" or mode == "sell" or mode == "health" or mode == "tasks") and mode or "gear"
     if IsValid(screen) then

@@ -213,6 +213,96 @@ local function guessEFTCaliber(cl, nameLow, sw)
     return nil
 end
 
+-- ═══ MW Base: ёмкость магазина из таблицы обвеса (HUB-V5.9.7) ═══
+-- В MW Base поле Stats у обвеса обычно ФУНКЦИЯ (Stats = function(self) ... end), а не таблица,
+-- поэтому раньше ёмкость магазинов MW вообще не читалась: оружие получало дефолт по классу (30).
+-- Так Holger-26 с барабаном на 100 патронов показывал 30/30, а барабаны 60/80/100 не появлялись
+-- в списке магазинов. Теперь: таблица -> функция (pcall) -> Primary.ClipSize -> число из имени.
+local function mwCapFromText(txt)
+    local s = string.lower(tostring(txt or ""))
+    if s == "" then return nil end
+    -- ВАЖНО: нельзя брать «просто первое число» — в именах MW сидят цифры модели
+    -- (mgolf36 = 36, mike14, kilo141...). Берём число ТОЛЬКО рядом со словами mag/drum/round.
+    local pats = {
+        "(%d+)%s*mag",            -- 60mag
+        "mag[%a_%-]*(%d+)",       -- mag_100, mag_ak_100
+        "drum[%a_%-]*(%d+)",      -- drum_100
+        "(%d+)%s*round",          -- 100round
+        "(%d+)%s*rd",             -- 100rd
+    }
+    for _, pat in ipairs(pats) do
+        for num in string.gmatch(s, pat) do
+            local n = tonumber(num)
+            if n and n >= 5 and n <= 250 then return n end
+        end
+    end
+    return nil
+end
+
+local function mwAttMagCap(attTbl, attCls)
+    local cap
+    if istable(attTbl) then
+        if istable(attTbl.Stats) then
+            cap = tonumber(attTbl.Stats.ClipSize) or tonumber(attTbl.Stats.MagSize) or tonumber(attTbl.Stats.Clip)
+        end
+        if not cap and type(attTbl.Stats) == "function" then
+            local ok, st = pcall(attTbl.Stats, attTbl)
+            if ok and istable(st) then
+                cap = tonumber(st.ClipSize) or tonumber(st.MagSize) or tonumber(st.Clip)
+            end
+        end
+        if not cap and istable(attTbl.Primary) then cap = tonumber(attTbl.Primary.ClipSize) end
+        if not cap then
+            cap = tonumber(attTbl.ClipSize) or tonumber(attTbl.MagSize)
+                or tonumber(attTbl.ClipSizeOverride) or tonumber(attTbl.Override_ClipSize)
+        end
+        if not cap then
+            cap = mwCapFromText(attTbl.Name) or mwCapFromText(attTbl.PrintName) or mwCapFromText(attTbl.Model)
+        end
+    end
+    if not cap then cap = mwCapFromText(attCls) end
+    if cap and cap >= 5 and cap <= 250 then return math.floor(cap) end
+    return nil
+end
+
+-- Ёмкость СТОКОВОГО магазина MW: grp[1] группы magazines (именно он стоит на оружии из пака)
+local function mwDefaultMagCap(sw)
+    if not istable(sw) or not istable(sw.Customization) then return nil end
+    for _, grp in ipairs(sw.Customization) do
+        if istable(grp) then
+            local grpStr = string.lower(tostring(grp.Name or grp.Category or ""))
+            local isMag = string.find(grpStr, "mag", 1, true) ~= nil
+            if not isMag then
+                for k = 1, #grp do
+                    local ac = string.lower(tostring(grp[k] or ""))
+                    if string.find(ac, "_mag", 1, true) or string.find(ac, "mag_", 1, true) or string.find(ac, "drum", 1, true) then
+                        isMag = true; break
+                    end
+                end
+            end
+            if isMag then
+                local first = grp[1]
+                if isstring(first) and first ~= "" then
+                    local cap = mwAttMagCap(istable(MW_ATTS) and MW_ATTS[first] or nil, first)
+                    if cap then return cap, first end
+                end
+                for k = 1, #grp do
+                    local ac = grp[k]
+                    if isstring(ac) and ac ~= "" then
+                        local cap = mwAttMagCap(istable(MW_ATTS) and MW_ATTS[ac] or nil, ac)
+                        if cap then return cap, ac end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- доступ из других файлов (дамп в консоль)
+E.MwAttMagCap = mwAttMagCap
+E.MwDefaultMagCap = mwDefaultMagCap
+
 function E.ResolveWeaponCaliber(cls, sw, cssIt, tier, rawAmmo)
     local cl = string.lower(tostring(cls or ""))
     local nameLow = string.lower(tostring(sw and sw.PrintName or ""))
@@ -240,14 +330,35 @@ function E.ResolveWeaponCaliber(cls, sw, cssIt, tier, rawAmmo)
     local boxId = E.CALIBER_TO_BOX[realCal] or "ammo_556x45"
     -- ARC9 EFT задаёт базовый sw.ClipSize = 1 (патронник!), поэтому приоритет у реальной ёмкости из dump_mags.txt
     local realCap = E.REAL_MAG_CAPS and tonumber(E.REAL_MAG_CAPS[cl]) or 0
+    -- MW Base: ёмкость СТОКОВОГО магазина из пака важнее Primary.ClipSize.
+    -- По дампу zdf_mw_mag_dump: mg_mgolf36 (Holger-26) — WEP.ClipSize=nil, Primary.ClipSize=30,
+    -- а стоковый attachment_vm_lm_mgolf36_drummag = 100 патронов. Раньше выигрывал 30.
+    local mwStockCap = nil
+    if istable(sw) and istable(sw.Customization) then
+        local isMwBase = (string.sub(cl, 1, 3) == "mg_")
+        if not isMwBase and A and A.GetWeaponBaseType then
+            local ok, bt = pcall(A.GetWeaponBaseType, cls)
+            isMwBase = ok and bt == "mw"
+        end
+        if isMwBase then mwStockCap = mwDefaultMagCap(sw) end
+    end
+
     local clip = 0
     if realCap and realCap > 1 then
         clip = realCap
+    elseif mwStockCap and mwStockCap > 1 then
+        clip = mwStockCap
     else
         clip = (cssIt and tonumber(cssIt.clip))
             or (sw and tonumber(sw.ClipSize))
             or (sw and sw.Primary and tonumber(sw.Primary.ClipSize))
             or 0
+    end
+    -- MW Base: если SWEP не задаёт ClipSize (частый случай), берём ёмкость стокового магазина
+    -- из Customization. Без этого Holger-26 получал 30 вместо барабана на 100.
+    if clip <= 1 and istable(sw) and istable(sw.Customization) then
+        local mwCap = mwDefaultMagCap(sw)
+        if mwCap and mwCap > 1 then clip = mwCap end
     end
     if clip <= 1 and string.sub(cl, 1, 9) == "arc9_eft_" and not E.TUBE_WEAPONS[cl] then
         local defClip = { pistol = 15, smg = 30, shotgun = 5, rifle = 30, sniper = 10, mg = 100, nade = 1 }
@@ -675,7 +786,59 @@ local function isArcMagSlot(sl)
     if not istable(sl) or sl.Hidden then return false end
     local cs = istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or "")
     local cl = string.lower(cs)
-    return string.find(cl, "_mag", 1, true) ~= nil or string.find(cl, "mag_", 1, true) ~= nil
+    if string.find(cl, "magwell", 1, true) or string.find(cl, "magcatch", 1, true)
+        or string.find(cl, "magrelease", 1, true) or string.find(cl, "magpouch", 1, true)
+        or string.find(cl, "maglock", 1, true) or string.find(cl, "magbutton", 1, true) then
+        return false
+    end
+    return string.find(cl, "_mag", 1, true) ~= nil
+        or string.find(cl, "mag_", 1, true) ~= nil
+        or cl == "mag"
+        or string.find(cl, "stanag", 1, true) ~= nil
+        or string.find(cl, "akmag", 1, true) ~= nil
+        or string.find(cl, "pmag", 1, true) ~= nil
+        or string.find(cl, "glockmag", 1, true) ~= nil
+end
+
+local function collectArcMagSlots(slotList, depth, out, seen)
+    out = out or {}
+    seen = seen or {}
+    depth = depth or 0
+    if not istable(slotList) or depth > 4 then return out end
+    for _, sl in ipairs(slotList) do
+        if istable(sl) and not sl.Hidden then
+            if isArcMagSlot(sl) then
+                out[#out + 1] = sl
+            end
+            if depth < 4 and ARC9 and istable(ARC9.Attachments) then
+                local inst = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed
+                    or ((isstring(sl.DefaultAttName) and sl.DefaultAttName ~= "") and sl.DefaultAttName or nil)
+                local attTbl = inst and ARC9.Attachments[inst] or nil
+                if attTbl and istable(attTbl.Attachments) and not seen[attTbl] then
+                    seen[attTbl] = true
+                    collectArcMagSlots(attTbl.Attachments, depth + 1, out, seen)
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function findDefaultArcMagAtt(cls)
+    local sw = weapons and weapons.GetStored and weapons.GetStored(cls) or nil
+    if not sw or not istable(sw.Attachments) or not (ARC9 and istable(ARC9.Attachments)) then return nil end
+    local magSlots = collectArcMagSlots(sw.Attachments, 0)
+    for _, sl in ipairs(magSlots) do
+        local cand = (isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed
+            or ((isstring(sl.DefaultAttName) and sl.DefaultAttName ~= "") and sl.DefaultAttName or nil)
+        if cand and istable(ARC9.Attachments[cand]) then
+            local attTbl = ARC9.Attachments[cand]
+            local mdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
+            if mdl and file and file.Exists and not file.Exists(mdl, "GAME") then mdl = nil end
+            return { attId = cand, model = mdl, source = "arc9" }
+        end
+    end
+    return nil
 end
 
 local function parseCapFromText(txt)
@@ -717,34 +880,53 @@ local function scanLiveSpecialMags(cls)
     local wDef = E.GetWeaponDef and E.GetWeaponDef(cls) or nil
     local baseCap = (wDef and wDef.clipSize) or 30
 
-    -- 1) ARC9 EFT: sw.Attachments -> слоты категорий *_mag / mag_*
+    -- 1) ARC9 EFT: sw.Attachments (включая вложенные слоты depth 0..4!) -> слоты категорий магазинов
     if istable(sw.Attachments) and ARC9 and istable(ARC9.Attachments) then
-        local seenCap = {}
-        for _, sl in ipairs(sw.Attachments) do
-            if isArcMagSlot(sl) then
-                local defAtt = isstring(sl.DefaultAttName) and sl.DefaultAttName or nil
-                for attId, attTbl in pairs(ARC9.Attachments) do
-                    if istable(attTbl) and catOverlap(sl.Category, attTbl.Category) and attId ~= sl.Installed and attId ~= defAtt then
-                        local cap = tonumber(attTbl.ClipSize) or tonumber(attTbl.ClipSizeOverride) or tonumber(attTbl.Override_ClipSize) or parseCapFromText(attId) or parseCapFromText(attTbl.PrintName)
-                        if cap and cap >= 5 and cap <= 250 and cap ~= baseCap and not seenCap[cap] then
-                            seenCap[cap] = true
+        local byCap = {}
+        local function scoreAtt(attId, attTbl, mdl)
+            local sc = mdl and 100 or 0
+            local bl = string.lower(tostring(attId or "") .. " " .. tostring(attTbl.PrintName or ""))
+            if string.find(bl, "bigstick", 1, true) then sc = sc + 40 end
+            if string.find(bl, "drum", 1, true) or string.find(bl, "d60", 1, true) or string.find(bl, "d-60", 1, true) then sc = sc + 35 end
+            if string.find(bl, "6l31", 1, true) or string.find(bl, "6l26", 1, true) or string.find(bl, "rpk", 1, true) then sc = sc + 25 end
+            if string.find(bl, "pmag", 1, true) or string.find(bl, "surefire", 1, true) or string.find(bl, "sgmt", 1, true) then sc = sc + 20 end
+            if string.find(bl, "glock", 1, true) or string.find(bl, "std", 1, true) then sc = sc + 10 end
+            if string.find(bl, "clear", 1, true) or string.find(bl, "ets", 1, true) then sc = sc - 5 end
+            return sc
+        end
+        local magSlots = collectArcMagSlots(sw.Attachments, 0)
+        for _, sl in ipairs(magSlots) do
+            local defAtt = isstring(sl.DefaultAttName) and sl.DefaultAttName or nil
+            for attId, attTbl in pairs(ARC9.Attachments) do
+                if istable(attTbl) and catOverlap(sl.Category, attTbl.Category) and attId ~= sl.Installed and attId ~= defAtt then
+                    local cap = tonumber(attTbl.ClipSize) or tonumber(attTbl.ClipSizeOverride) or tonumber(attTbl.Override_ClipSize) or parseCapFromText(attId) or parseCapFromText(attTbl.PrintName)
+                    if cap and cap >= 5 and cap <= 250 and cap ~= baseCap then
+                        cap = math.floor(cap)
+                        local mdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
+                        if mdl and file and file.Exists and not file.Exists(mdl, "GAME") then mdl = nil end
+                        local sc = scoreAtt(attId, attTbl, mdl)
+                        local prev = byCap[cap]
+                        if not prev or sc > prev._sc then
                             local w, h, wt, pr = calcSpecialMagStats(cap, baseCap, wDef and wDef.tierKey)
-                            local mdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
-                            if mdl and file and file.Exists and not file.Exists(mdl, "GAME") then mdl = nil end
                             local lbl = (cap >= 50) and "Барабан" or ((cap > baseCap) and "Увел." or "Комп.")
-                            out[#out + 1] = {
+                            byCap[cap] = {
                                 attId  = attId,
-                                cap    = math.floor(cap),
+                                cap    = cap,
                                 label  = lbl,
                                 name   = tostring(attTbl.PrintName or lbl),
                                 w = w, h = h, weight = wt, price = pr,
                                 model  = mdl,
                                 source = "arc9",
+                                _sc    = sc,
                             }
                         end
                     end
                 end
             end
+        end
+        for _, entry in pairs(byCap) do
+            entry._sc = nil
+            out[#out + 1] = entry
         end
     end
 
@@ -768,14 +950,8 @@ local function scanLiveSpecialMags(cls)
                         local attCls = grp[k]
                         if isstring(attCls) and attCls ~= "" then
                             local attTbl = istable(MW_ATTS) and MW_ATTS[attCls] or nil
-                            -- В MW Base поле attTbl.Stats обычно функция (function(self) ... end), а не таблица!
-                            local cap = nil
-                            if istable(attTbl) then
-                                if istable(attTbl.Stats) then cap = tonumber(attTbl.Stats.ClipSize) end
-                                if not cap and istable(attTbl.Primary) then cap = tonumber(attTbl.Primary.ClipSize) end
-                                if not cap then cap = tonumber(attTbl.ClipSize) end
-                            end
-                            cap = cap or parseCapFromText(attCls) or (istable(attTbl) and parseCapFromText(attTbl.Name or attTbl.PrintName))
+                            -- Stats в MW Base — функция, читаем и её (mwAttMagCap делает pcall)
+                            local cap = mwAttMagCap(attTbl, attCls)
                             if cap and cap >= 5 and cap <= 250 and cap ~= baseCap and not seenCap[cap] then
                                 seenCap[cap] = true
                                 local w, h, wt, pr = calcSpecialMagStats(cap, baseCap, wDef and wDef.tierKey)
@@ -805,34 +981,100 @@ end
 
 local function findBestAttForVariant(cls, cap, keys)
     local live = scanLiveSpecialMags(cls)
+    local bestNoMdl = nil
+    -- 1. Точное совпадение ёмкости (с приоритетом наличия реальной 3D-модели)
     for _, lv in ipairs(live) do
-        if lv.cap == cap then return lv end
+        if lv.cap == cap then
+            if lv.model then return lv end
+            bestNoMdl = bestNoMdl or lv
+        end
     end
+    -- 2. Близкая ёмкость (±2, например BigStick 31 <-> 33 в EFT) при совпадении ключевого слова
     if keys and #keys > 0 then
-        local sw = weapons and weapons.GetStored and weapons.GetStored(cls) or nil
-        if sw and istable(sw.Attachments) and ARC9 and istable(ARC9.Attachments) then
-            for _, sl in ipairs(sw.Attachments) do
-                if isArcMagSlot(sl) then
-                    for attId, attTbl in pairs(ARC9.Attachments) do
-                        if istable(attTbl) and catOverlap(sl.Category, attTbl.Category) then
-                            local blob = string.lower(attId .. " " .. tostring(attTbl.PrintName or ""))
-                            local hitCap = string.find(blob, tostring(cap), 1, true) ~= nil
-                            if hitCap then
-                                for _, kw in ipairs(keys) do
-                                    if string.find(blob, kw, 1, true) then
-                                        local mdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
-                                        if mdl and file and file.Exists and not file.Exists(mdl, "GAME") then mdl = nil end
-                                        return { attId = attId, model = mdl, source = "arc9" }
-                                    end
-                                end
-                            end
+        local nearBest, nearNoMdl = nil, nil
+        for _, lv in ipairs(live) do
+            if math.abs((lv.cap or 0) - cap) <= 2 then
+                local blob = string.lower(tostring(lv.attId or "") .. " " .. tostring(lv.name or ""))
+                for _, kw in ipairs(keys) do
+                    if string.find(blob, string.lower(kw), 1, true) then
+                        if lv.model then nearBest = lv; break else nearNoMdl = nearNoMdl or lv end
+                    end
+                end
+                if nearBest then break end
+            end
+        end
+        if nearBest then return nearBest end
+        if bestNoMdl then return bestNoMdl end
+        if nearNoMdl then return nearNoMdl end
+    elseif bestNoMdl then
+        return bestNoMdl
+    end
+
+    -- 3. Прямой скан ARC9.Attachments по всем слотам магазинов ствола (включая вложенные)
+    local sw = weapons and weapons.GetStored and weapons.GetStored(cls) or nil
+    if sw and istable(sw.Attachments) and ARC9 and istable(ARC9.Attachments) then
+        local magSlots = collectArcMagSlots(sw.Attachments, 0)
+        local fallback = nil
+        local bestScore = -1
+        for _, sl in ipairs(magSlots) do
+            for attId, attTbl in pairs(ARC9.Attachments) do
+                if istable(attTbl) and catOverlap(sl.Category, attTbl.Category) then
+                    local aCap = tonumber(attTbl.ClipSize) or tonumber(attTbl.ClipSizeOverride) or tonumber(attTbl.Override_ClipSize) or parseCapFromText(attId) or parseCapFromText(attTbl.PrintName)
+                    local blob = string.lower(attId .. " " .. tostring(attTbl.PrintName or ""))
+                    local hitExact = (aCap and math.floor(aCap) == cap) or (string.find(blob, tostring(cap), 1, true) ~= nil)
+                    local hitKey = false
+                    if keys and #keys > 0 then
+                        for _, kw in ipairs(keys) do
+                            if string.find(blob, string.lower(kw), 1, true) then hitKey = true; break end
+                        end
+                    end
+                    if hitExact or (hitKey and aCap and math.abs(aCap - cap) <= 3) then
+                        local mdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
+                        if mdl and file and file.Exists and not file.Exists(mdl, "GAME") then mdl = nil end
+                        local sc = (mdl and 100 or 0) + (hitExact and 40 or 0) + (hitKey and 20 or 0)
+                        if string.find(blob, "bigstick", 1, true) or string.find(blob, "drum", 1, true) then sc = sc + 15 end
+                        if sc > bestScore then
+                            bestScore = sc
+                            fallback = { attId = attId, model = mdl, source = "arc9" }
                         end
                     end
                 end
             end
         end
+        if fallback then return fallback end
     end
     return nil
+end
+
+-- Подбор подходящего магазина для КОНКРЕТНОГО слота ARC9 по ёмкости (спасает кросс-семейство g17 <-> g19x <-> stm9 <-> vector9!)
+function E.FindMagAttForSlotAndCap(sl, wantCap, preferHint)
+    if not istable(sl) or not (ARC9 and istable(ARC9.Attachments)) then return nil end
+    local cap = tonumber(wantCap)
+    if not cap or cap < 5 then return nil end
+    cap = math.floor(cap)
+    local hintL = isstring(preferHint) and string.lower(preferHint) or ""
+    local bestId, bestScore = nil, -1
+    for attId, attTbl in pairs(ARC9.Attachments) do
+        if istable(attTbl) and catOverlap(sl.Category, attTbl.Category) then
+            local aCap = tonumber(attTbl.ClipSize) or tonumber(attTbl.ClipSizeOverride) or tonumber(attTbl.Override_ClipSize) or parseCapFromText(attId) or parseCapFromText(attTbl.PrintName)
+            local blob = string.lower(attId .. " " .. tostring(attTbl.PrintName or ""))
+            local exact = (aCap and math.floor(aCap) == cap)
+            local near = (aCap and math.abs(aCap - cap) <= 2)
+            local txtCap = string.find(blob, tostring(cap), 1, true) ~= nil
+            local hitHint = (hintL ~= "" and string.find(blob, hintL, 1, true) ~= nil)
+            if exact or txtCap or (near and (hitHint or string.find(blob, "bigstick", 1, true) or string.find(blob, "drum", 1, true))) then
+                local mdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
+                local hasMdl = (mdl and (not file or not file.Exists or file.Exists(mdl, "GAME"))) and true or false
+                local sc = (hasMdl and 100 or 0) + (exact and 50 or 0) + (txtCap and 25 or 0) + (hitHint and 20 or 0)
+                if string.find(blob, "bigstick", 1, true) or string.find(blob, "drum", 1, true) then sc = sc + 10 end
+                if sc > bestScore then
+                    bestScore = sc
+                    bestId = attId
+                end
+            end
+        end
+    end
+    return bestId
 end
 
 function E.SlotAcceptsMagAtt(sl, attId)
@@ -883,7 +1125,11 @@ function E.GetMagDef(idOrCls)
     end
     if not cls or cls == "" then return nil end
     local cacheKey = "mag:" .. cls .. (tag or "")
-    if magDefCache[cacheKey] then return magDefCache[cacheKey] end
+    local arc9Ready = (ARC9 and istable(ARC9.Attachments) and next(ARC9.Attachments) ~= nil) and true or false
+    local cached = magDefCache[cacheKey]
+    if cached and (cached._arc9Ready or not arc9Ready or (cached.magAttId and cached.magAttId ~= "")) then
+        return cached
+    end
 
     local wDef = E.GetWeaponDef(cls)
     if not wDef or wDef.isGrenade or wDef.tierKey == "melee" or wDef.isTube or wDef.tierKey == "nade" or wDef.slot == "none" then
@@ -925,16 +1171,48 @@ function E.GetMagDef(idOrCls)
                 mw, mh, wt, pr = calcSpecialMagStats(cap, baseCap, wDef.tierKey)
                 specialLabel = (cap >= 50) and "Барабан" or "Увел."
                 isSpecial = true
+                local hit = findBestAttForVariant(cls, cap, { tostring(cap) })
+                if hit then
+                    magAttId = hit.attId
+                    if hit.model then mdl = hit.model end
+                end
             end
         elseif first == "~" and val ~= "" then
-            -- Живой обвес-магазин из ARC9 EFT / MW Base
-            local live = scanLiveSpecialMags(cls)
-            for _, lv in ipairs(live) do
-                if lv.attId == val then
-                    cap, mw, mh, wt, pr, specialLabel, magAttId, isSpecial = lv.cap, lv.w, lv.h, lv.weight, lv.price, lv.label, lv.attId, true
-                    if lv.model then mdl = lv.model end
-                    break
+            -- Живой обвес-магазин из ARC9 EFT / MW Base (сначала прямой поиск, даже если seenCap занял двойник!)
+            local foundDirect = false
+            if ARC9 and istable(ARC9.Attachments) and istable(ARC9.Attachments[val]) then
+                local attTbl = ARC9.Attachments[val]
+                local dCap = tonumber(attTbl.ClipSize) or tonumber(attTbl.ClipSizeOverride) or tonumber(attTbl.Override_ClipSize) or parseCapFromText(val) or parseCapFromText(attTbl.PrintName)
+                if dCap and dCap >= 5 and dCap <= 250 then
+                    cap = math.floor(dCap)
+                    mw, mh, wt, pr = calcSpecialMagStats(cap, baseCap, wDef.tierKey)
+                    specialLabel = (cap >= 50) and "Барабан" or ((cap > baseCap) and "Увел." or "Комп.")
+                    magAttId = val
+                    isSpecial = (cap ~= baseCap)
+                    local aMdl = (isstring(attTbl.Model) and attTbl.Model ~= "") and attTbl.Model or nil
+                    if aMdl and (not file or not file.Exists or file.Exists(aMdl, "GAME")) then mdl = aMdl end
+                    foundDirect = true
                 end
+            end
+            if not foundDirect then
+                local live = scanLiveSpecialMags(cls)
+                for _, lv in ipairs(live) do
+                    if lv.attId == val then
+                        cap, mw, mh, wt, pr, specialLabel, magAttId, isSpecial = lv.cap, lv.w, lv.h, lv.weight, lv.price, lv.label, lv.attId, true
+                        if lv.model then mdl = lv.model end
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    if not isSpecial and not magAttId then
+        local defHit = findDefaultArcMagAtt(cls)
+        if defHit then
+            magAttId = defHit.attId
+            if (not mdl or mdl == "" or string.find(string.lower(mdl), "w_", 1, true)) and defHit.model then
+                mdl = defHit.model
             end
         end
     end
@@ -967,7 +1245,10 @@ function E.GetMagDef(idOrCls)
         model        = mdl,
         desc         = string.format("%s%s • %s • ёмк. %d патр.\nПеретащите коробку %s сюда (или ПКМ → Зарядить)%s", compatLine, specLine, realCal, cap, realCal, attNote),
     }
-    magDefCache[cacheKey] = def
+    def._arc9Ready = arc9Ready
+    if arc9Ready or (magAttId and magAttId ~= "") then
+        magDefCache[cacheKey] = def
+    end
     return def
 end
 

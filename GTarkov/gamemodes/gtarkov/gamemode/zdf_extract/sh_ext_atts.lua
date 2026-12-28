@@ -217,10 +217,13 @@ function A.IsIgnoredAtt(baseType, attId, raw)
         if string.find(idl, "sticker", 1, true) then return true end
         if string.find(idl, "cosmetic", 1, true) then return true end
         if string.find(idl, "_eyecap", 1, true) then return true end
+        -- EFT "extras" (доп. слоты/аксессуары) ломают сборку оружия и модели — вырезаем полностью
+        if string.find(idl, "eft_extra", 1, true) or string.find(idl, "_extras", 1, true) or string.find(idl, "extras_", 1, true) then return true end
         if raw then
             local cat = raw.Category
             local cs = istable(cat) and string.lower(table.concat(cat, ",")) or string.lower(tostring(cat or ""))
             if string.find(cs, "universal_camo", 1, true) or string.find(cs, "charm", 1, true) then return true end
+            if string.find(cs, "extra", 1, true) and not string.find(cs, "extract", 1, true) then return true end
             if string.find(cs, "eft_ammo", 1, true) or string.find(cs, "eft_mag", 1, true) then return true end
             if string.find(cs, "_mag_", 1, true) or string.find(idl, "_mag_", 1, true) or string.find(idl, "mag_", 1, true) and string.find(cs, "mag", 1, true) then
                 return true
@@ -242,11 +245,78 @@ function A.IsIgnoredAtt(baseType, attId, raw)
 end
 
 -- Умная классификация подтип / размер сетки / вес / цена / тир (ориентир — экономика EFT)
+-- Подписи/габариты/цены по видам модулей (в т.ч. пистолетная специфика: затвор, УСМ, курок,
+-- затворная задержка, мушкa, целик — раньше ВСЁ это падало в «Модуль» и шло в раздел «Прочее»)
+local KIND_STATS = {
+    optic     = { label = "Прицел",            w = 1, h = 1, weight = 0.24, price = 340,  tier = 2 },
+    muzzle    = { label = "Дульник",           w = 1, h = 1, weight = 0.16, price = 190,  tier = 1 },
+    foregrip  = { label = "Рукоять",           w = 1, h = 1, weight = 0.18, price = 240,  tier = 2 },
+    tactical  = { label = "Такт. блок",        w = 1, h = 1, weight = 0.16, price = 280,  tier = 2 },
+    stock     = { label = "Приклад",           w = 2, h = 1, weight = 0.42, price = 320,  tier = 2 },
+    barrel    = { label = "Ствол",             w = 2, h = 1, weight = 0.58, price = 420,  tier = 3 },
+    handguard = { label = "Цевьё",             w = 2, h = 1, weight = 0.36, price = 310,  tier = 2 },
+    mount     = { label = "Крепление",         w = 1, h = 1, weight = 0.14, price = 180,  tier = 1 },
+    pgrip     = { label = "Пист. рукоять",     w = 1, h = 1, weight = 0.14, price = 170,  tier = 1 },
+    receiver  = { label = "Ресивер",           w = 2, h = 1, weight = 0.34, price = 270,  tier = 2 },
+    slide     = { label = "Затвор",            w = 2, h = 1, weight = 0.40, price = 430,  tier = 3 },
+    trigger   = { label = "УСМ",               w = 1, h = 1, weight = 0.09, price = 140,  tier = 1 },
+    hammer    = { label = "Курок",             w = 1, h = 1, weight = 0.09, price = 140,  tier = 1 },
+    slock     = { label = "Затворная задержка",w = 1, h = 1, weight = 0.07, price = 120,  tier = 1 },
+    fsight    = { label = "Мушка",             w = 1, h = 1, weight = 0.06, price = 110,  tier = 1 },
+    rsight    = { label = "Целик",             w = 1, h = 1, weight = 0.06, price = 110,  tier = 1 },
+    other     = { label = "Модуль",            w = 1, h = 1, weight = 0.20, price = 200,  tier = 2 },
+}
+A.KIND_STATS = KIND_STATS
+
+-- Вид модуля по КАТЕГОРИИ слота (точнее, чем угадывание по имени файла/печатному имени)
+local function kindFromCatStr(cs)
+    local l = string.lower(tostring(cs or ""))
+    if l == "" then return nil end
+    if string.find(l, "_slide", 1, true) or string.find(l, "slide", 1, true) or string.find(l, "_bolt", 1, true) then return "slide" end
+    if string.find(l, "trigger", 1, true) then return "trigger" end
+    if string.find(l, "hammer", 1, true) then return "hammer" end
+    if string.find(l, "slock", 1, true) or string.find(l, "boltcatch", 1, true) or string.find(l, "safety", 1, true) then return "slock" end
+    if string.find(l, "_fs", 1, true) or string.find(l, "fsight", 1, true) or string.find(l, "front_sight", 1, true) or string.find(l, "frontsight", 1, true) then return "fsight" end
+    if string.find(l, "_rs", 1, true) or string.find(l, "rsight", 1, true) or string.find(l, "rear_sight", 1, true) or string.find(l, "rearsight", 1, true) then return "rsight" end
+    if string.find(l, "supp", 1, true) or string.find(l, "silenc", 1, true) or string.find(l, "muzzle", 1, true) or string.find(l, "дульн", 1, true) then return "muzzle" end
+    if string.find(l, "barrel", 1, true) or string.find(l, "ствол", 1, true) then return "barrel" end
+    if string.find(l, "handguard", 1, true) or string.find(l, "forend", 1, true) or string.find(l, "_hg", 1, true) then return "handguard" end
+    if string.find(l, "stock", 1, true) or string.find(l, "приклад", 1, true) then return "stock" end
+    if string.find(l, "pistol_grip", 1, true) or string.find(l, "pgrip", 1, true) then return "pgrip" end
+    if string.find(l, "foregrip", 1, true) or string.find(l, "bipod", 1, true) then return "foregrip" end
+    if string.find(l, "mount", 1, true) or string.find(l, "rail", 1, true) or string.find(l, "_tac", 1, true) or string.find(l, "tac_", 1, true) then return "mount" end
+    if string.find(l, "laser", 1, true) or string.find(l, "light", 1, true) or string.find(l, "tactical", 1, true) then return "tactical" end
+    if string.find(l, "scope", 1, true) or string.find(l, "optic", 1, true) or string.find(l, "sight", 1, true) then return "optic" end
+    if string.find(l, "rec", 1, true) or string.find(l, "dustcover", 1, true) or string.find(l, "upper", 1, true) then return "receiver" end
+    return nil
+end
+A.KindFromCatStr = kindFromCatStr
+
 local function classifyAtt(baseType, attId, name, catStr)
     local idl = string.lower(attId or "")
     local nml = string.lower(name or "")
     local csl = string.lower(catStr or "")
     local blob = idl .. " " .. nml .. " " .. csl
+
+    -- 0. Категория слота — самый надёжный признак (EFT-имена русские и нерегулярные)
+    local catKind = kindFromCatStr(csl)
+    if catKind and KIND_STATS[catKind] then
+        local st = KIND_STATS[catKind]
+        local res = { kind = catKind, label = st.label, w = st.w, h = st.h, weight = st.weight, price = st.price, tier = st.tier }
+        -- Уточнения по имени: глушитель дороже дульника, переменник/тепловизор — отдельные тиры
+        if catKind == "muzzle" then
+            if string.find(blob, "глушит", 1, true) or string.find(blob, "suppressor", 1, true) or string.find(blob, "silencer", 1, true) or string.find(blob, "пбс", 1, true) then
+                res.label = "Глушитель"; res.price = 680; res.tier = 3; res.weight = 0.42; res.w = 2
+            end
+        elseif catKind == "optic" then
+            if string.find(blob, "thermal", 1, true) or string.find(blob, "reap-ir", 1, true) or string.find(blob, "flir", 1, true) then
+                res.label = "Тепловизор"; res.price = 2400; res.tier = 4; res.w = 2; res.weight = 0.55
+            elseif string.find(blob, "scope", 1, true) or string.find(blob, "vudu", 1, true) or string.find(blob, "razor", 1, true) or string.find(blob, "acog", 1, true) then
+                res.price = 780; res.tier = 3; res.w = 2; res.weight = 0.48
+            end
+        end
+        return res
+    end
 
     -- Тепловизор
     if string.find(blob, "thermal", 1, true) or string.find(blob, "reap-ir", 1, true) or string.find(blob, "flir", 1, true) or string.find(blob, "t-7", 1, true) then
@@ -265,7 +335,8 @@ local function classifyAtt(baseType, attId, name, catStr)
     if string.find(blob, "silencer", 1, true) or string.find(blob, "suppressor", 1, true) or string.find(blob, "pbs-", 1, true)
        or string.find(blob, "pbs1", 1, true) or string.find(blob, "pbs4", 1, true) or string.find(blob, "osprey", 1, true)
        or string.find(blob, "saker", 1, true) or string.find(blob, "omega", 1, true) or string.find(blob, "dtk-4", 1, true)
-       or string.find(blob, "dtk4", 1, true) or string.find(blob, "barsil", 1, true) or string.find(blob, "monolithic", 1, true) then
+       or string.find(blob, "dtk4", 1, true) or string.find(blob, "barsil", 1, true) or string.find(blob, "monolithic", 1, true)
+       or string.find(blob, "глушител", 1, true) or string.find(blob, "пбс", 1, true) or string.find(blob, "sound suppressor", 1, true) then
         return { kind = "muzzle", label = "Глушитель", w = 2, h = 1, weight = 0.42, price = 680, tier = 3 }
     end
     -- Коллиматоры / голографы / прицелы 1×
@@ -278,6 +349,7 @@ local function classifyAtt(baseType, attId, name, catStr)
     end
     -- Тактические блоки (фонари / ЛЦУ)
     if string.find(csl, "tactical", 1, true) or string.find(csl, "laser", 1, true) or string.find(idl, "tactical_", 1, true)
+       or string.find(blob, "фонар", 1, true) or string.find(blob, "лцу", 1, true) or string.find(blob, "лазер", 1, true)
        or string.find(blob, "flashlight", 1, true) or string.find(blob, "peq", 1, true) or string.find(blob, "dbal", 1, true)
        or string.find(blob, "perst", 1, true) or string.find(blob, "klesch", 1, true) or string.find(blob, "x400", 1, true)
        or string.find(blob, "baldr", 1, true) or string.find(blob, "laser", 1, true) then
@@ -291,7 +363,8 @@ local function classifyAtt(baseType, attId, name, catStr)
     -- Дульные тормозы / компенсаторы / пламегасители
     if string.find(csl, "muzzle", 1, true) or string.find(idl, "muzzle_", 1, true)
        or string.find(blob, "brake", 1, true) or string.find(blob, "comp", 1, true) or string.find(blob, "flashhider", 1, true)
-       or string.find(blob, "flash hider", 1, true) or string.find(blob, "dtk", 1, true) then
+       or string.find(blob, "flash hider", 1, true) or string.find(blob, "dtk", 1, true)
+       or string.find(blob, "дульн", 1, true) or string.find(blob, "пламегас", 1, true) or string.find(blob, "компенсатор", 1, true) then
         return { kind = "muzzle", label = "Дульник", w = 1, h = 1, weight = 0.14, price = 190, tier = 1 }
     end
     -- Пистолетные рукояти
@@ -299,16 +372,19 @@ local function classifyAtt(baseType, attId, name, catStr)
         return { kind = "pgrip", label = "Пист. рукоять", w = 1, h = 1, weight = 0.14, price = 170, tier = 1 }
     end
     -- Приклады
-    if string.find(csl, "stock", 1, true) or string.find(idl, "stock_", 1, true) or string.find(idl, "_stock", 1, true) then
+    if string.find(csl, "stock", 1, true) or string.find(idl, "stock_", 1, true) or string.find(idl, "_stock", 1, true)
+       or string.find(blob, "приклад", 1, true) then
         return { kind = "stock", label = "Приклад", w = 2, h = 1, weight = 0.42, price = 320, tier = 2 }
     end
     -- Стволы
-    if string.find(csl, "barrel", 1, true) or string.find(idl, "barrel", 1, true) or string.find(idl, "_brl", 1, true) then
+    if string.find(csl, "barrel", 1, true) or string.find(idl, "barrel", 1, true) or string.find(idl, "_brl", 1, true)
+       or string.find(blob, "ствол", 1, true) or string.find(blob, "дуло", 1, true) or string.find(blob, "резьб", 1, true) then
         return { kind = "barrel", label = "Ствол", w = 2, h = 1, weight = 0.58, price = 420, tier = 3 }
     end
     -- Цевья
     if string.find(csl, "handguard", 1, true) or string.find(csl, "hg", 1, true) or string.find(csl, "forend", 1, true)
-       or string.find(idl, "_hg_", 1, true) or string.find(idl, "handguard", 1, true) then
+       or string.find(idl, "_hg_", 1, true) or string.find(idl, "handguard", 1, true)
+       or string.find(blob, "цевь", 1, true) or string.find(blob, "цево", 1, true) then
         return { kind = "handguard", label = "Цевьё", w = 2, h = 1, weight = 0.36, price = 310, tier = 2 }
     end
     -- Крышки / ресиверы
@@ -316,7 +392,8 @@ local function classifyAtt(baseType, attId, name, catStr)
         return { kind = "receiver", label = "Крышка / Ресивер", w = 2, h = 1, weight = 0.34, price = 270, tier = 2 }
     end
     -- Крепления / планки / кронштейны
-    if string.find(csl, "mount", 1, true) or string.find(idl, "mount_", 1, true) or string.find(blob, "rail", 1, true) or string.find(blob, "dovetail", 1, true) then
+    if string.find(csl, "mount", 1, true) or string.find(idl, "mount_", 1, true) or string.find(blob, "rail", 1, true) or string.find(blob, "dovetail", 1, true)
+       or string.find(blob, "креплен", 1, true) or string.find(blob, "кронштейн", 1, true) or string.find(blob, "планка", 1, true) then
         return { kind = "mount", label = "Крепление", w = 1, h = 1, weight = 0.14, price = 180, tier = 1 }
     end
     return { kind = "misc", label = "Модуль", w = 1, h = 1, weight = 0.20, price = 200, tier = 2 }
@@ -441,6 +518,71 @@ function A.FriendlySlotName(catStr, idx)
     return "Слот #" .. tostring(idx or 1)
 end
 
+-- ═══ Индекс «категория -> обвесы» (строится один раз; нужен для глубокого скана слотов) ═══
+local catIndexCache, catIndexSig = nil, ""
+function A.GetCatIndex()
+    local sig = tostring(ARC9 and istable(ARC9.Attachments) and table.Count(ARC9.Attachments) or 0)
+    if catIndexCache and sig == catIndexSig then return catIndexCache end
+    local idx = {}
+    if ARC9 and istable(ARC9.Attachments) then
+        for aid, raw in pairs(ARC9.Attachments) do
+            for c in pairs(catSet(raw.Category)) do
+                local t = idx[c]
+                if not t then t = {}; idx[c] = t end
+                t[#t + 1] = aid
+            end
+        end
+    end
+    catIndexCache, catIndexSig = idx, sig
+    return idx
+end
+
+-- ВСЕ категории, которые в принципе достижимы на оружии, включая вложенные слоты обвесов.
+-- Пример: у USP глушитель ставится в слот, который появляется ТОЛЬКО после установки ствола
+-- с резьбой. A.GetWeaponSlots рекурсирует лишь по уже установленным деталям, поэтому такие
+-- категории для торговца/барахолки были невидимы и «личные» модули под пистолет не предлагались.
+function A.GetWeaponAllCats(cls)
+    local cats = {}
+    if A.GetWeaponBaseType(cls) ~= "arc9" then return cats end
+    local sw = weapons and weapons.Get and weapons.Get(cls)
+    if not sw or not istable(sw.Attachments) then return cats end
+    local idx = A.GetCatIndex()
+    local visited, budget = {}, 1200
+    local function scanSlots(slotList, depth)
+        if depth > 3 or not istable(slotList) then return end
+        for _, sl in ipairs(slotList) do
+            if istable(sl) then
+                for c in pairs(catSet(sl.Category)) do
+                    if string.find(string.lower(c), "extra", 1, true) and not string.find(string.lower(c), "extract", 1, true) then continue end
+                    cats[c] = true
+                    local cands = idx[c]
+                    if cands and budget > 0 then
+                        for i = 1, #cands do
+                            local aid = cands[i]
+                            if budget <= 0 then break end
+                            if not visited[aid] then
+                                visited[aid] = true
+                                budget = budget - 1
+                                local raw = ARC9.Attachments[aid]
+                                if raw and istable(raw.Attachments) and not A.IsIgnoredAtt("arc9", aid, raw) then
+                                    for _, sub in ipairs(raw.Attachments) do
+                                        if istable(sub) then
+                                            for c2 in pairs(catSet(sub.Category)) do cats[c2] = true end
+                                        end
+                                    end
+                                    scanSlots(raw.Attachments, depth + 1)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    scanSlots(sw.Attachments, 0)
+    return cats
+end
+
 -- Построение полного списка слотов оружия (включая вложенные саб-слоты ARC9!)
 -- Каждый элемент: { path="3" | "3.1", idx=3, parentPath=nil|"3", label=..., cats=set, catStr=..., installed=attId|nil, defaultId=attId|nil, required=bool, allowedList={...} (для MW), depth=0|1|2 }
 function A.GetWeaponSlots(cls, itemAtts)
@@ -492,6 +634,7 @@ function A.GetWeaponSlots(cls, itemAtts)
                         or string.find(cl, "_mag", 1, true)
                         or string.find(cl, "mag_", 1, true)
                         or string.find(cl, "ammo", 1, true)
+                        or (string.find(cl, "extra", 1, true) and not string.find(cl, "extract", 1, true))
                     if not skip then
                         local path = prefix and (prefix .. "." .. i) or tostring(i)
                         local defNode = findDefSub(defList, i, sl)
@@ -637,7 +780,10 @@ function A.BuildLootPool(maxTier, preferKind, ownedWeaponClasses)
         if not def then return end
         if (def.tier or 1) > tierMax then return end
         if preferKind and def.attKind ~= preferKind then return end
-        if def.attKind == "misc" then return end
+        -- РАНЬШЕ здесь стоял `if def.attKind == "misc" then return end`: любой обвес, который
+        -- авто-классификатор не узнал (напр. пистолетный глушитель с русским PrintName и
+        -- нестандартной Category), исчезал из торговца, барахолки и лута НАВСЕГДА.
+        -- Теперь он идёт в категорию «other» и всё равно доступен игроку.
         seen[itemId] = true
         pool[#pool + 1] = itemId
     end
@@ -648,6 +794,10 @@ function A.BuildLootPool(maxTier, preferKind, ownedWeaponClasses)
         for _, cls in ipairs(ownedWeaponClasses) do
             local slots, bt = A.GetWeaponSlots(cls, {})
             if bt == "arc9" then
+                -- глубокий скан: слоты, открывающиеся после установки других деталей
+                if A.GetWeaponAllCats then
+                    for sc in pairs(A.GetWeaponAllCats(cls)) do wantedArcCats[sc] = true end
+                end
                 for _, sl in ipairs(slots) do
                     for sc in pairs(sl.cats or {}) do wantedArcCats[sc] = true end
                 end
@@ -732,6 +882,12 @@ function A.BuildCompatMatcher(item)
                 for _, aid in ipairs(sl.allowedList or {}) do mwAllowed[aid] = true end
             end
         end
+        -- ВАЖНО: слоты, открывающиеся только после установки другой детали (USP: ствол с резьбой ->
+        -- дуло -> глушитель), в GetWeaponSlots не видны. Из-за этого торговец и барахолка НИКОГДА
+        -- не считали глушители/стволы «модулями под твоё оружие» и не выставляли их на продажу.
+        if btype == "arc9" and A.GetWeaponAllCats then
+            for sc in pairs(A.GetWeaponAllCats(cls)) do arcCats[sc] = true end
+        end
 
         local memo = {}
         return {
@@ -791,6 +947,14 @@ function A.BuildCompatMatcher(item)
                     local ok = false
                     if btype == info.baseType then
                         local slots = A.GetWeaponSlots(cls, other.atts)
+                        -- оружие подсвечивается, даже если деталь ставится в слот, который
+                        -- открывается после установки другой детали (ствол с резьбой и т.п.)
+                        if info.baseType == "arc9" and not ok and A.GetWeaponAllCats then
+                            local reach = A.GetWeaponAllCats(cls)
+                            for ic in pairs(info.cats or {}) do
+                                if reach[ic] then ok = true; break end
+                            end
+                        end
                         for _, sl in ipairs(slots) do
                             if info.baseType == "arc9" then
                                 for sc in pairs(sl.cats or {}) do
@@ -864,6 +1028,7 @@ function A.GetAttSubSlotInfo(itemId)
                 or string.find(cl, "_mag", 1, true)
                 or string.find(cl, "mag_", 1, true)
                 or string.find(cl, "ammo", 1, true)
+                or (string.find(cl, "extra", 1, true) and not string.find(cl, "extract", 1, true))
             if not skip then
                 local cs = catSet(sl.Category)
                 for k in pairs(cs) do subCats[k] = true; foundAny = true end

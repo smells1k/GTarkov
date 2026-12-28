@@ -1169,6 +1169,22 @@ if SERVER then
     end
 end
 
+-- Иконки для CS:S-стволов (стартовый Glock 17 и ходовые): у них не было записи
+-- в таблице, живая 3D-иконка не запекалась, и ячейка оставалась пустой с одной
+-- надписью. Только данные, рендер не меняется.
+E.WEAPON_ICONS_CSS = {
+    ["weapon_css_glock"]   = "materials/zdf_extract/icons/eft_wep/arc9_eft_glock17.png",
+    ["weapon_css_usp"]     = "materials/zdf_extract/icons/eft_wep/arc9_eft_usp.png",
+    ["weapon_css_p228"]    = "materials/zdf_extract/icons/eft_wep/arc9_eft_p226r.png",
+    ["weapon_css_deagle"]  = "materials/zdf_extract/icons/eft_wep/arc9_eft_deagle_xix.png",
+    ["weapon_css_m4a1"]    = "materials/zdf_extract/icons/eft_wep/arc9_eft_m4a1.png",
+    ["weapon_css_ak47"]    = "materials/zdf_extract/icons/eft_wep/arc9_eft_akm.png",
+    ["weapon_css_m3"]      = "materials/zdf_extract/icons/eft_wep/arc9_eft_m3super90.png",
+    ["weapon_css_xm1014"]  = "materials/zdf_extract/icons/eft_wep/arc9_eft_m590.png",
+    ["weapon_css_mac10"]   = "materials/zdf_extract/icons/eft_wep/arc9_eft_uzi.png",
+    ["weapon_css_tmp"]     = "materials/zdf_extract/icons/eft_wep/arc9_eft_mp9.png",
+}
+
 E.WEAPON_ICONS = {
     ["arc9_eft_9a91"] = "materials/zdf_extract/icons/eft_wep/arc9_eft_9a91.png",
     ["arc9_eft_aa12"] = "materials/zdf_extract/icons/eft_wep/arc9_eft_aa12.png",
@@ -1291,6 +1307,11 @@ E.WEAPON_ICONS = {
     ["arc9_eft_vpo209"] = "materials/zdf_extract/icons/eft_wep/arc9_eft_vpo209.png",
     ["arc9_eft_vpo215"] = "materials/zdf_extract/icons/eft_wep/arc9_eft_vpo215.png",
 }
+
+-- CS:S-иконки вливаем в основную таблицу: код иконок читает только E.WEAPON_ICONS
+for _cls, _path in pairs(E.WEAPON_ICONS_CSS or {}) do
+    E.WEAPON_ICONS[_cls] = _path
+end
 
 -- Определение 2D-иконки (если она УЖЕ есть у оружия/предмета — не трогаем!)
 if CLIENT then

@@ -47,9 +47,12 @@ local function syncWeaponMagAttachment(ply, wep, eqIt)
     if not IsValid(wep) or not eqIt then return false end
     local magDef = eqIt.magItemId and E.GetDef and E.GetDef(eqIt.magItemId) or nil
     local wantAtt = (magDef and isstring(magDef.magAttId) and magDef.magAttId ~= "") and magDef.magAttId or ""
+    local wantCap = math.floor(tonumber((magDef and magDef.magCap) or eqIt.magCap) or 0)
     local curAtt = wep:GetNW2String("ZDF_MagAttId", "")
+    local curCap = wep:GetNW2Int("ZDF_MagCap", 0)
     wep:SetNW2String("ZDF_MagAttId", wantAtt)
-    if wantAtt ~= curAtt and E.ApplyWeaponAttachments then
+    if wep.SetNW2Int then wep:SetNW2Int("ZDF_MagCap", wantCap) end
+    if (wantAtt ~= curAtt or wantCap ~= curCap) and E.ApplyWeaponAttachments then
         E.ApplyWeaponAttachments(ply, wep, eqIt, true)
         return true
     end
@@ -520,6 +523,63 @@ local function refundAmmoBoxes(prof, boxId, amt)
     end
 end
 
+-- Идёт ли перезарядка на самом деле (а не «мы её заказали»)
+local function reloadIsRunning(wep)
+    if not IsValid(wep) then return false, nil end
+    local now = CurTime()
+    if wep.GetReloadFinishTime then
+        local ok, v = pcall(wep.GetReloadFinishTime, wep)
+        if ok and isnumber(v) and v > now then return true, v end
+    end
+    if wep.GetReloading then
+        local ok, v = pcall(wep.GetReloading, wep)
+        if ok and v then return true, nil end
+    end
+    if wep.IsReloading then
+        local ok, v = pcall(wep.IsReloading, wep)
+        if ok and v then return true, nil end
+    end
+    if wep.m_bReloading then return true, nil end
+    return false, nil
+end
+
+-- Запуск перезарядки с проверкой: если ARC9/MW отказал — до 3 попыток, и только
+-- после этого патроны выдаются без анимации (и это помечается в guard.noAnim)
+local function ensureReloadStarted(ply, wep, attempt)
+    attempt = attempt or 1
+    local running, ft = reloadIsRunning(wep)
+    local gd = E.ReloadGuard[ply]
+    if running then
+        if gd and ft then gd.endsAt = math.max(gd.endsAt or 0, ft + 0.30) end
+        if gd then gd.animStarted = true end
+        return true
+    end
+    if attempt > 3 then
+        if gd then
+            gd.noAnim = true
+            gd.endsAt = math.min(gd.endsAt or 0, CurTime() + 0.30)
+        end
+        return false
+    end
+    timer.Simple(0.15, function()
+        if not IsValid(ply) or not ply:Alive() or not IsValid(wep) or ply:GetActiveWeapon() ~= wep then return end
+        if not E.ReloadGuard[ply] then return end
+        pcall(wep.Reload, wep)
+        ensureReloadStarted(ply, wep, attempt + 1)
+    end)
+    return false
+end
+
+-- Можно ли перебить текущую перезарядку экстренной (R+R): только если анимация ещё не пошла
+local function cancelGuardIfNotStarted(ply)
+    local gd = E.ReloadGuard[ply]
+    if not gd then return true end
+    local running = reloadIsRunning(gd.wep)
+    if running then return false end
+    E.ReloadGuard[ply] = nil
+    return true
+end
+
 local function handleRealReload(ply, dropOld)
     if not IsValid(ply) or not ply:Alive() then return end
     E.CancelMagPack(ply, true)
@@ -593,7 +653,10 @@ local function handleRealReload(ply, dropOld)
     end
 
     -- 2) Магазинное оружие: совместимые магазины того же семейства/калибра из разгрузки и карманов!
-    if E.ReloadGuard[ply] then return end -- перезарядка уже идёт
+    if E.ReloadGuard[ply] then
+        -- R+R: если анимация ещё не пошла — перебиваем тактическую экстренной, иначе игнорируем
+        if not (dropOld and cancelGuardIfNotStarted(ply)) then return end
+    end
     local magId = E.MakeMagItemId(cls)
     local eqSlot, eqIt = findEquipSlotForClass(prof, cls)
     local oldCap = getEffectiveMagCap(cls, nil, eqIt, wep)
@@ -721,6 +784,7 @@ local function handleRealReload(ply, dropOld)
         wep = wep, cls = cls, aid = aid,
         startClip = chambered, startedAt = CurTime(),
         targetClip = targetTotal, endsAt = CurTime() + guardLen,
+        hardEndsAt = CurTime() + 12.0,   -- страховка от залипания в «вечной перезарядке»
         eqSlot = eqSlot, forceTarget = needForceTarget,
         dropOld = dropOld,
     }
@@ -768,11 +832,9 @@ local function handleRealReload(ply, dropOld)
                 end
             end
         end
-        if wep.ARC9 and wep.GetReloadFinishTime and E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == wep then
-            local rft = wep:GetReloadFinishTime() - CurTime()
-            if rft > 0.4 and rft < 8 then
-                E.ReloadGuard[ply].endsAt = math.max(E.ReloadGuard[ply].endsAt, CurTime() + rft + 0.5)
-            end
+        -- Проверяем, реально ли пошла анимация; если нет — до 3 ретраев Reload()
+        if E.ReloadGuard[ply] and E.ReloadGuard[ply].wep == wep then
+            ensureReloadStarted(ply, wep, 1)
         end
         if dropOld then
             net.Start("ZDF_Ext_FastReloadFX")
@@ -1147,6 +1209,10 @@ hook.Add("Think", "ZDF_Ext_MagThink", function()
     if now < nextGuardTick then return end
     nextGuardTick = now + 0.12
     for ply, gd in pairs(E.ReloadGuard) do
+        -- СТРАХОВКА: если флаг «идёт анимация» залип у оружия, страж с forceTarget
+        -- каждый тик возвращал clip к targetClip -> патроны вообще не тратились.
+        -- Через 6 секунд после старта страж закрывается принудительно.
+        if not gd.hardEndsAt then gd.hardEndsAt = (gd.startedAt or now) + 6 end
         if not IsValid(ply) or not ply:Alive() or not IsValid(gd.wep) or ply:GetActiveWeapon() ~= gd.wep then
             if IsValid(ply) then
                 if gd.isTube and gd.refundBoxId and gd.loaded then
@@ -1176,7 +1242,20 @@ hook.Add("Think", "ZDF_Ext_MagThink", function()
                     or (now >= gd.endsAt)
             end
             local startClip = gd.startClip or 0
-            local magDone = (not gd.isTube) and (wepClip > startClip or now >= gd.endsAt)
+            -- Продлеваем страж по РЕАЛЬНОЙ анимации, а не по фиксированным 3.6с:
+            -- иначе патроны выдавались мгновенно, пока оружие ещё перезаряжалось.
+            local animRunning, animFinish = reloadIsRunning(gd.wep)
+            if animRunning then
+                if animFinish then
+                    gd.endsAt = math.max(gd.endsAt or 0, animFinish + 0.30)
+                else
+                    gd.endsAt = math.max(gd.endsAt or 0, now + 0.30)
+                end
+            end
+            local hitHardCap = now >= (gd.hardEndsAt or (now + 1))
+            local stillBlocked = animRunning and not hitHardCap
+            local magDone = (not gd.isTube) and (wepClip > startClip
+                or (now >= gd.endsAt and not stillBlocked))
             if magDone or tubeDone then
                 if gd.isTube then
                     -- Если ARC9/MW проиграл анимацию, но оставил 0 в стволе — честно дозаписываем targetClip!
@@ -1191,7 +1270,10 @@ hook.Add("Think", "ZDF_Ext_MagThink", function()
                     else
                         local clamped = math.min(wepClip, gd.targetClip)
                         if wepClip > gd.targetClip then gd.wep:SetClip1(clamped) end
-                        if clamped <= startClip and now >= gd.endsAt then gd.wep:SetClip1(gd.targetClip) end
+                        -- досыпаем только когда анимация действительно закончилась (или сработал hardEndsAt)
+                        if clamped <= startClip and now >= gd.endsAt and (not stillBlocked or gd.noAnim) then
+                            gd.wep:SetClip1(gd.targetClip)
+                        end
                     end
                 end
                 if gd.aid and gd.aid >= 0 then ply:SetAmmo(0, gd.aid) end
@@ -1215,4 +1297,46 @@ end)
 hook.Add("PlayerDisconnected", "ZDF_Ext_MagCleanup", function(ply)
     E.ActivePack[ply] = nil
     E.ReloadGuard[ply] = nil
+end)
+
+-- ── Диагностика патронов ───────────────────────────────────────────────────
+concommand.Add("zdf_mag_status", function(ply)
+    local function out(t)
+        if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, t) else print(t) end
+    end
+    if not IsValid(ply) then return end
+    local w = ply:GetActiveWeapon()
+    out("[ZDF] === патроны ===")
+    out("оружие: " .. (IsValid(w) and (w:GetClass() .. " | " .. tostring(w.PrintName)) or "нет в руках"))
+    if IsValid(w) then
+        local aid = w:GetPrimaryAmmoType()
+        out(string.format("Clip1=%s Clip2=%s | тип патронов=%s резерв=%s",
+            tostring(w:Clip1()), tostring(w:Clip2()), tostring(aid),
+            tostring(aid and aid >= 0 and ply:GetAmmoCount(aid) or -1)))
+        out(string.format("lock=%.2f want=%s", tonumber(w._zdfSpawnClipLock) or 0, tostring(w._zdfSpawnClipWant)))
+    end
+    local gd = E.ReloadGuard and E.ReloadGuard[ply]
+    if gd then
+        out(string.format("СТРАЖ ПЕРЕЗАРЯДКИ АКТИВЕН: cls=%s start=%s target=%s elapsed=%.1f c force=%s",
+            tostring(gd.cls), tostring(gd.startClip), tostring(gd.targetClip),
+            CurTime() - (gd.startedAt or CurTime()), tostring(gd.forceTarget)))
+    else
+        out("страж перезарядки: нет (норма)")
+    end
+    out("зарядка магазина: " .. (E.ActivePack and E.ActivePack[ply] and "идёт" or "нет"))
+    out("ARC9=" .. tostring(ARC9 ~= nil))
+end)
+
+concommand.Add("zdf_mag_fix", function(ply)
+    local n = 0
+    for p, gd in pairs(E.ReloadGuard or {}) do
+        if IsValid(p) then
+            if IsValid(gd.wep) then gd.wep:SetClip1(gd.targetClip or gd.wep:Clip1()) end
+            n = n + 1
+        end
+        E.ReloadGuard[p] = nil
+    end
+    for p in pairs(E.ActivePack or {}) do E.ActivePack[p] = nil end
+    local msg = "Сброшено зависших стражей перезарядки: " .. n
+    if IsValid(ply) then E.Notify(ply, msg, "ok") else print("[ZDF] " .. msg) end
 end)

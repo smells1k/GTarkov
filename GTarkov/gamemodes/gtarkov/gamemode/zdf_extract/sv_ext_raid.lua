@@ -19,7 +19,7 @@ local playerExtract = {} -- [ply] = { start = t, ent = ent }
 
 -- Очистка старых ящиков, наземного лута, сумок и точек эвакуации перед свежим рейдом на той же карте
 local function cleanupRaidLoot(removeExtracts)
-    local classes = { "ent_zd_loot_chest", "ent_zdf_world_item", "ent_zdf_loot_bag" }
+    local classes = { "ent_zd_loot_chest", "ent_zdf_loot_crate", "ent_zdf_world_item", "ent_zdf_loot_bag" }
     if removeExtracts then classes[#classes + 1] = "ent_zdf_extract" end
     local removed = 0
     for _, cls in ipairs(classes) do
@@ -30,8 +30,11 @@ local function cleanupRaidLoot(removeExtracts)
             end
         end
     end
+    E.RecentLoot = {}
+    E.RaidEventMult = 1.0
+    E._raidEventNext = 0
     if removed > 0 then
-        print(string.format("[GTarkov] Очищено объектов прошлого рейда (ящики/лут/сумки): %d", removed))
+        E.Dbg(string.format("[GTarkov] Очищено объектов прошлого рейда (ящики/лут/сумки): %d", removed))
     end
     return removed
 end
@@ -51,7 +54,7 @@ local function getActiveQuestNeededItems(ply, modeFilter)
                         for i, obj in ipairs(qdef.objs) do
                             if obj.type == "turn_in" and obj.itemId and not seen[obj.itemId] then
                                 local cur = Q.GetObjProgress and Q.GetObjProgress(prof, qdef.id, i) or 0
-                                local own = Q.CountOwnedItem and Q.CountOwnedItem(prof, obj.itemId) or 0
+                                local own = Q.CountOwnedItem and Q.CountOwnedItem(prof, obj.itemId, p) or 0
                                 local need = tonumber(obj.need) or 1
                                 if (cur + own) < need then
                                     local def = E.GetDef and E.GetDef(obj.itemId) or nil
@@ -254,6 +257,7 @@ local function sendRaidResult(ply, status, extra)
         totalKills     = prof and (prof.kills or 0) or 0,
         returnIn       = (extra and extra.returnIn) or 0,
         topItems       = (extra and extra.topItems) or {},
+        killer         = (E.GetLastHitLabel and E.GetLastHitLabel(ply)) or "",
         isAdmin        = E.IsAdmin(ply),
     }
     local raw = util.TableToJSON(payload) or "{}"
@@ -262,20 +266,29 @@ local function sendRaidResult(ply, status, extra)
     net.Send(ply)
 end
 
--- Веса редкости оружия по тиру сундука (1=дешёвый, 2=обычный mixed, 3=военный tier2, 4=элитный tier3/rare)
+-- Веса редкости оружия по тиру сундука (1=стартовый, 2=обычный mixed, 3=военный tier2, 4=элитный tier3/rare)
 local CHEST_WEP_WEIGHTS = {
     [1] = { pistol = 12, melee = 6, grenade = 5, smg = 1.5, shotgun = 0.8 },
     [2] = { pistol = 11, melee = 5, grenade = 5, smg = 4.5, shotgun = 2.5, rifle = 0.4 },
-    [3] = { pistol = 6, smg = 8, shotgun = 6, rifle = 3.0, sniper = 0.4, mg = 0.15 },
-    [4] = { pistol = 3, smg = 5, shotgun = 5, rifle = 6.5, sniper = 2.0, mg = 1.0, nade = 0.6 },
+    [3] = { pistol = 6, smg = 8, shotgun = 6, rifle = 3.2, sniper = 0.25 },
+    [4] = { pistol = 3, smg = 5, shotgun = 5, rifle = 6.5, sniper = 1.4, mg = 0.65, nade = 0.45 },
 }
 
-local CHEST_WEP_MAX_PRICE = { [1] = 1350, [2] = 2000, [3] = 3200, [4] = 5200 }
+-- Реальные потолки цен по тирам (синхронно с sh_zdf_buymenu_pricing.lua!)
+local CHEST_WEP_MAX_PRICE = { [1] = 4200, [2] = 8500, [3] = 16500, [4] = 36000 }
+
+local function isEliteOnlyWeapon(cls, def)
+    local c = string.lower(cls or "")
+    for _, pat in ipairs({ "ak50", "mjolnir", "axmc", "sako_trg", "pkm", "pkp", "m60", "rshg2", "rpg", "barrett", "m82", "m107", "at4", "milkor", "xm25" }) do
+        if string.find(c, pat, 1, true) then return true end
+    end
+    return (def and (def.price or 0) >= 22000) or false
+end
 
 local function pickWeightedChestWeapon(tier)
     local t = math.Clamp(tonumber(tier) or 2, 1, 4)
     local weights = CHEST_WEP_WEIGHTS[t] or CHEST_WEP_WEIGHTS[2]
-    local maxP = CHEST_WEP_MAX_PRICE[t] or 2250
+    local maxP = CHEST_WEP_MAX_PRICE[t] or 8500
     local buckets, total = {}, 0
 
     for _, w in ipairs(weapons.GetList() or {}) do
@@ -286,18 +299,23 @@ local function pickWeightedChestWeapon(tier)
                 local tk = def.isGrenade and "grenade" or (def.tierKey or "rifle")
                 local wt = weights[tk] or 0
                 local price = def.price or 0
-                -- Дополнительная страховка: пулемёты/снайперки/гранатомёты НИКОГДА не падают в тиры 1–2
+                local rar = def.eftRarity or 1
+                -- Жёсткие запреты: никаких снайперок/пулемётов/гранатомётов в тирах 1–2,
+                -- никаких пулемётов/элитного оружия (AK-50, AXMC, Mjölnir, PKM/PKP, RSHG-2, RPG и rar=4) ниже tier 4!
                 if (tk == "mg" or tk == "sniper" or tk == "nade") and t <= 2 then wt = 0 end
-                if wt > 0 and (price <= maxP or tk == "mg" or tk == "sniper" or tk == "nade") then
+                if tk == "mg" and t <= 3 then wt = 0 end
+                if t <= 3 and (isEliteOnlyWeapon(cls, def) or rar >= 4) then wt = 0 end
+                if t == 1 and rar >= 3 then wt = 0 end
+                if wt > 0 and price <= maxP then
                     if not buckets[tk] then
                         buckets[tk] = { weight = wt, items = {}, itemWeights = {}, itemTotal = 0 }
                         total = total + wt
                     end
                     local b = buckets[tk]
-                    -- Учёт реальной редкости EFT (RarityPvE из SPT): Common падает чаще, Superrare/Elite — реже
-                    local rar = def.eftRarity or 1
-                    local rarMult = (rar == 4 and 0.20) or (rar == 3 and 0.45) or (rar == 2 and 0.85) or 1.25
-                    if t <= 2 and rar >= 3 then rarMult = rarMult * 0.35 end
+                    -- Учёт реальной редкости EFT (RarityPvE из SPT): Common падает чаще, Superrare/Elite — крайне редко
+                    local rarMult = (rar == 4 and 0.12) or (rar == 3 and 0.42) or (rar == 2 and 0.85) or 1.25
+                    if t <= 2 and rar >= 3 then rarMult = rarMult * 0.30 end
+                    if t == 4 and (price >= 24000 or isEliteOnlyWeapon(cls, def)) then rarMult = rarMult * 0.25 end
                     b.items[#b.items + 1] = def.id
                     b.itemWeights[#b.itemWeights + 1] = rarMult
                     b.itemTotal = b.itemTotal + rarMult
@@ -396,6 +414,29 @@ local LOOT_WEIGHTS_DEFAULT = { { "loot", 58 }, { "food", 15 }, { "med", 13 }, { 
 local LOOT_WEIGHTS_ZOMBIE  = { { "loot", 36 }, { "food", 24 }, { "med", 20 }, { "ammo", 20 } }
 local LOOT_WEIGHTS_CHEST   = { { "loot", 52 }, { "food", 14 }, { "med", 12 }, { "ammo", 14 }, { "other", 8 } }
 
+-- ── Анти-повтор лута: один и тот же хлам не должен падать снова и снова ──
+E.RecentLoot = E.RecentLoot or {}
+local RECENT_LOOT_MAX = 18
+function E.LootNote(id)
+    if not id then return id end
+    local rl = E.RecentLoot
+    table.insert(rl, 1, id)
+    for i = #rl, RECENT_LOOT_MAX + 1, -1 do rl[i] = nil end
+    return id
+end
+function E.LootPick(list)
+    if not list or #list == 0 then return nil end
+    if #list <= 3 then return E.LootNote(list[math.random(#list)]) end
+    local recent = {}
+    for _, rid in ipairs(E.RecentLoot) do recent[rid] = true end
+    local fresh = {}
+    for _, id in ipairs(list) do
+        if not recent[id] then fresh[#fresh + 1] = id end
+    end
+    local src = (#fresh > 0) and fresh or list
+    return E.LootNote(src[math.random(#src)])
+end
+
 local function buildDynamicLootPool(maxTier)
     local out = {}
     local mt = maxTier or 4
@@ -411,30 +452,46 @@ local function buildDynamicLootPool(maxTier)
 end
 
 function E.GenerateChestGrid(mode, maxTier, ply)
-    local mult = math.Clamp(E.CV.lootMult:GetFloat(), 0.3, 3.0)
+    local mult = math.Clamp(E.CV.lootMult:GetFloat(), 0.3, 3.0) * (E.RaidEventMult or 1.0)
     local grid = G.NewGrid(6, 5)
     local tier = maxTier or ((mode == "tier3" or mode == "rare") and 4 or (mode == "tier2" and 3 or (mode == "tier1" and 2 or 2)))
+    -- Престиж: чем выше уровень ЧВК, тем лучше лут в тех же ящиках (+1 тир с 20 ур., +2 с 45)
+    do
+        local lvl = 1
+        if IsValid(ply) and E.Quests and E.Quests.GetLevel then
+            lvl = tonumber(E.Quests.GetLevel(ply)) or 1
+        elseif IsValid(ply) then
+            lvl = ply:GetNWInt("ZDF_Level", 1)
+        end
+        local boost = (lvl >= 45) and 2 or ((lvl >= 20) and 1 or 0)
+        if boost > 0 then tier = math.min(4, tier + boost) end
+    end
     -- Достойный тарковский лут: ящики больше не бывают пустыми, 2–5 предметов (в ammo/med 2–3)!
     local baseCount
     if mode == "ammo" or mode == "med" then
-        baseCount = math.random(2, 3)
+        baseCount = math.random(3, 4)
     else
-        baseCount = math.random(2, tier >= 3 and 5 or 4)
+        baseCount = math.random(3, tier >= 3 and 6 or 5)
     end
-    local count = math.Clamp(math.Round(baseCount * mult), 2, (mode == "ammo" or mode == "med") and 5 or 8)
-    local buckets = { loot = {}, food = {}, med = {}, ammo = {}, other = {} }
-    local medBasicPool, medFullPool = {}, {}
+    local count = math.Clamp(math.Round(baseCount * mult), 2, (mode == "med") and 5 or ((mode == "ammo") and 6 or 10))
+    local buckets = { loot = {}, food = {}, med = {}, medInj = {}, ammo = {}, other = {} }
+    local medBasicPool, medMidPool, medInjPool = {}, {}, {}
     local flatPool = {}
     local gearMaxPrice = (tier >= 4) and 4200 or (tier == 3 and 2400 or 1200)
     for id, d in pairs(E.Items) do
         local tierOk = (d.tier or 1) <= tier and not d.legacyAmmo
         if mode == "med" then
             if d.cat == "med" then
-                medFullPool[#medFullPool + 1] = id
-                if (d.tier or 1) <= 2 or (d.price or 0) <= 650 then
+                if d.isInjector then
+                    if (d.tier or 1) <= 3 or math.random() < 0.35 then
+                        medInjPool[#medInjPool + 1] = id
+                    end
+                elseif (d.tier or 1) <= 2 and (d.price or 0) <= 850 then
                     medBasicPool[#medBasicPool + 1] = id
+                else
+                    medMidPool[#medMidPool + 1] = id
                 end
-            elseif d.cat == "food" and (d.tier or 1) <= 2 then
+            elseif d.cat == "food" and (d.tier or 1) <= 1 then
                 medBasicPool[#medBasicPool + 1] = id
             end
         elseif mode == "ammo" then
@@ -446,7 +503,11 @@ function E.GenerateChestGrid(mode, maxTier, ply)
             elseif d.cat == "food" then
                 buckets.food[#buckets.food + 1] = id
             elseif d.cat == "med" then
-                buckets.med[#buckets.med + 1] = id
+                if d.isInjector then
+                    buckets.medInj[#buckets.medInj + 1] = id
+                else
+                    buckets.med[#buckets.med + 1] = id
+                end
             elseif d.cat == "ammo" and not d.isSpeedloader then
                 buckets.ammo[#buckets.ammo + 1] = id
             elseif d.cat ~= "weapon" and d.cat ~= "pouch" and d.cat ~= "case" then
@@ -456,23 +517,64 @@ function E.GenerateChestGrid(mode, maxTier, ply)
             end
         end
     end
+    -- Габаритный фильтр: в маленьком ящике не может лежать большой предмет
+    -- (пропановый баллон 3x2 в коробке 2x2 — это то, на что жаловались).
+    local sizeCap = (tier <= 1) and 4 or ((tier == 2) and 6 or 999)
+    local function lootFits(def)
+        if not def then return false end
+        local a = (tonumber(def.w) or 1) * (tonumber(def.h) or 1)
+        if a <= sizeCap then return true end
+        -- крупное снаряжение (оружие/броня/рюкзаки/разгрузки) пропускаем всегда:
+        -- именно оно и делает ящик ценным
+        local cat = def.cat
+        return cat == "weapon" or cat == "armor" or cat == "helmet" or cat == "rig"
+            or cat == "backpack" or cat == "case"
+    end
+    local function addLoot(id, amt, extra)
+        local d = E.GetDef(id)
+        if not lootFits(d) then return false end
+        G.AddItem(grid, G.NewItem(id, amt, extra))
+        return true
+    end
+
+    local injectorsSpawned = 0
+    local maxInjectorsInChest = 1
     for _ = 1, count do
         local id = nil
         if mode == "ammo" then
             if #flatPool > 0 then id = pickAmmoBoxWeighted(flatPool, ply, 0.55) end
         elseif mode == "med" then
-            local src = (#medFullPool > 0 and math.random() < 0.65) and medFullPool or medBasicPool
-            if #src > 0 then id = src[math.random(#src)] end
+            local r = math.random()
+            local src
+            if r < 0.07 and injectorsSpawned < maxInjectorsInChest and #medInjPool > 0 then
+                src = medInjPool
+                injectorsSpawned = injectorsSpawned + 1
+            elseif r < 0.28 and #medMidPool > 0 then
+                src = medMidPool
+            else
+                src = (#medBasicPool > 0) and medBasicPool or medMidPool
+            end
+            if src and #src > 0 then id = E.LootPick(src) end
         else
             local cat = pickWeightedCategory(LOOT_WEIGHTS_CHEST)
-            local b = cat and buckets[cat] or nil
-            if not b or #b == 0 then
-                for _, fallback in ipairs({ "loot", "food", "med", "ammo", "other" }) do
-                    if #buckets[fallback] > 0 then b = buckets[fallback]; cat = fallback; break end
+            if cat == "med" then
+                local injChance = (tier >= 3) and 0.12 or 0.05
+                if injectorsSpawned < maxInjectorsInChest and #buckets.medInj > 0 and math.random() < injChance then
+                    id = E.LootPick(buckets.medInj)
+                    injectorsSpawned = injectorsSpawned + 1
+                elseif #buckets.med > 0 then
+                    id = E.LootPick(buckets.med)
                 end
-            end
-            if b and #b > 0 then
-                id = (cat == "ammo") and pickAmmoBoxWeighted(b, ply, 0.65) or b[math.random(#b)]
+            else
+                local b = cat and buckets[cat] or nil
+                if not b or #b == 0 then
+                    for _, fallback in ipairs({ "loot", "food", "med", "ammo", "other" }) do
+                        if #buckets[fallback] > 0 then b = buckets[fallback]; cat = fallback; break end
+                    end
+                end
+                if b and #b > 0 then
+                    id = (cat == "ammo") and pickAmmoBoxWeighted(b, ply, 0.65) or E.LootPick(b)
+                end
             end
         end
         if id then
@@ -485,7 +587,47 @@ function E.GenerateChestGrid(mode, maxTier, ply)
             else
                 amt = 1
             end
-            G.AddItem(grid, G.NewItem(id, amt))
+            addLoot(id, amt)
+        end
+    end
+    -- ── СНАРЯЖЕНИЕ В ЯЩИКАХ (HUB-V5.9.21) ──
+    -- Рюкзаки, разгрузки и броня выпадали очень редко (они тонули в общем пуле).
+    -- Теперь отдельный ролл: в нормальных ящиках шанс ~30%, в элитных — 55%.
+    if mode ~= "ammo" and mode ~= "med" then
+        local gearChance = (tier >= 3 and 0.55) or (tier == 2 and 0.30) or 0.18
+        if math.random() < math.min(0.75, gearChance * mult) then
+            local gearPool = {}
+            for id, gd in pairs(E.Items) do
+                if gd and (gd.cat == "backpack" or gd.cat == "rig") and (gd.tier or 1) <= tier
+                    and (gd.price or 0) <= gearMaxPrice * 1.8 then
+                    gearPool[#gearPool + 1] = id
+                end
+            end
+            local gid = E.LootPick(gearPool)
+            if gid then addLoot(gid, 1) end
+        end
+    end
+    -- ── ЦЕННЫЕ НАХОДКИ (HUB-V5.9.17) ──
+    -- Раньше ящики почти всегда набивались дешёвым хламом: 37 из 56 предметов хабара
+    -- стоят до $500, а тир 3-4 выпадал крайне редко. Теперь в элитных ящиках ценная
+    -- вещь гарантирована, в остальных — с шансом. Это и есть «вау-момент» обыска.
+    if mode ~= "ammo" and mode ~= "med" then
+        local valPool3, valPool4 = {}, {}
+        for id, d in pairs(E.Items) do
+            if d and d.cat == "loot" then
+                local t = d.tier or 1
+                if t >= 4 then
+                    valPool4[#valPool4 + 1] = id
+                elseif t == 3 then
+                    valPool3[#valPool3 + 1] = id
+                end
+            end
+        end
+        local valChance = (tier >= 4 and 1.0) or (tier == 3 and 0.55) or (tier == 2 and 0.22) or 0.10
+        if math.random() < math.min(0.85, valChance * mult) then
+            local src = ((tier >= 3) and #valPool4 > 0) and valPool4 or valPool3
+            local vid = E.LootPick(src)
+            if vid then addLoot(vid, 1) end
         end
     end
     -- Приоритетный дроп предмета по активным заданиям (включая tier 3-4, чтобы квесты реально выполнялись!)
@@ -493,30 +635,31 @@ function E.GenerateChestGrid(mode, maxTier, ply)
     if qDrop then
         local qd = E.GetDef(qDrop)
         local qAmt = (qd and qd.cat == "ammo") and math.max(5, math.min(qd.packAmt or 20, math.floor((qd.packAmt or 20) * 0.6))) or 1
-        G.AddItem(grid, G.NewItem(qDrop, qAmt))
+        addLoot(qDrop, qAmt)
     end
     -- Оружие в ящиках с заметно лучшим шансом и нормальным остатком патронов
-    local wepChance = ({ [1] = 0.08, [2] = 0.14, [3] = 0.22, [4] = 0.30 })[tier] or 0.14
-    if mode ~= "med" and mode ~= "ammo" and math.random() < math.min(0.45, wepChance * mult) then
+    -- HUB-V5.9.9: оружие в ящиках реже (было 0.08/0.14/0.22/0.30) — хардкорная экономика
+    local wepChance = ({ [1] = 0.05, [2] = 0.10, [3] = 0.16, [4] = 0.22 })[tier] or 0.10
+    if mode ~= "med" and mode ~= "ammo" and math.random() < math.min(0.34, wepChance * mult) then
         local pickedId = pickWeightedChestWeapon(tier)
         local pDef = E.GetDef(pickedId)
         local cs = (pDef and pDef.clipSize) or 15
         local initAmmo = math.random(math.max(1, math.floor(cs * 0.25)), math.max(1, math.floor(cs * 0.75)))
-        G.AddItem(grid, G.NewItem(pickedId, 1, pDef and not pDef.isGrenade and { clipAmmo = initAmmo } or nil))
-        if pDef and pDef.cls and E.GetMagDef and E.GetMagDef(pDef.cls) and math.random() < 0.55 then
-            G.AddItem(grid, G.NewItem(E.MakeMagItemId(pDef.cls), 1, { magAmmo = math.random(math.max(1, math.floor(cs * 0.3)), cs) }))
+        addLoot(pickedId, 1, pDef and not pDef.isGrenade and { clipAmmo = initAmmo } or nil)
+        if pDef and pDef.cls and E.GetMagDef and E.GetMagDef(pDef.cls) and math.random() < 0.40 then
+            addLoot(E.MakeMagItemId(pDef.cls), 1, { magAmmo = math.random(math.max(1, math.floor(cs * 0.3)), cs) })
         end
     end
     -- Редкий шанс найти Спидлоадер в средних и элитных ящиках
     if tier >= 2 and mode ~= "med" and mode ~= "ammo" and math.random() < math.min(0.06, 0.025 * mult) then
-        G.AddItem(grid, G.NewItem("tool_speedloader", 1))
+        addLoot("tool_speedloader", 1)
     end
     -- Обвесы ARC9 EFT / MW Base внутри не-мед/не-патронных ящиков
     local attChance = (tier >= 3) and 0.26 or 0.16
     if mode ~= "med" and mode ~= "ammo" and E.Atts and E.Atts.BuildLootPool and math.random() < math.min(0.40, attChance * mult) then
         local apool = E.Atts.BuildLootPool(tier)
         if #apool > 0 then
-            G.AddItem(grid, G.NewItem(apool[math.random(#apool)], 1))
+            addLoot(apool[math.random(#apool)], 1)
         end
     end
     return grid
@@ -532,6 +675,17 @@ function E.OpenChestContainer(ply, chest)
     E.OpenContainer(ply, chest, "КОНТЕЙНЕР С ЛУТОМ", chest._zdfExtGrid)
     if E.Quests and E.Quests.OnChestOpened then E.Quests.OnChestOpened(ply, chest) end
 end
+
+-- Сундук из ZDL: E открывает НАШ инвентарь обыска (а не его собственное окно).
+hook.Add("PlayerUse", "ZDF_Ext_OpenZdlChest", function(ply, ent)
+    if not IsValid(ply) or not IsValid(ent) then return end
+    if ent:GetClass() ~= "ent_zd_loot_chest" then return end
+    local now = CurTime()
+    if now < (ply._zdfChestUseAt or 0) then return end
+    ply._zdfChestUseAt = now + 1.2
+    if ply:GetPos():DistToSqr(ent:GetPos()) > 190 * 190 then return end
+    E.OpenChestContainer(ply, ent)
+end)
 
 local walkableCache = { map = nil, origin = nil, pts = nil, wholeMap = false, maxDist = 0 }
 
@@ -802,7 +956,7 @@ local function buildWalkableCloud(origin, wholeMap)
     walkableCache.pts = pts
     walkableCache.wholeMap = wholeMap and true or false
     walkableCache.maxDist = maxDist
-    print(string.format("[GTarkov] Облако=%d точек (nav=%d, bfs=%d, fb=%d | максДист=%.0f | режим=%s | карта=%s | старт=%.0f,%.0f,%.0f)",
+    E.Dbg(string.format("[GTarkov] Облако=%d точек (nav=%d, bfs=%d, fb=%d | максДист=%.0f | режим=%s | карта=%s | старт=%.0f,%.0f,%.0f)",
         #pts, nNav, nBfs, nFb, maxDist, wholeMap and "ВСЯ КАРТА" or "ЛОКАЛЬНО", curMap, startFloor.x, startFloor.y, startFloor.z))
     return pts
 end
@@ -844,7 +998,7 @@ end
 local function spawnSavedPoints()
     local inBunker = E.IsBunkerMap()
     SetGlobalBool("ZDF_InBunkerMap", inBunker)
-    print(string.format("[GTarkov] Карта=%s | Бункер=%s | Режим=%s",
+    E.Dbg(string.format("[GTarkov] Карта=%s | Бункер=%s | Режим=%s",
         tostring(game.GetMap()), tostring(E.GetBunkerMap()), inBunker and "БУНКЕР" or "ВЫЛАЗКА"))
 
     if inBunker then
@@ -971,24 +1125,29 @@ local function spawnSavedPoints()
             return nil
         end
 
-        -- 1. Ящики с лутом (ent_zd_loot_chest, если установлен ZDL) — плотно по всем зонам карты
-        local existingChests = #ents.FindByClass("ent_zd_loot_chest")
-        if existingChests == 0 and scripted_ents.GetStored("ent_zd_loot_chest") then
+        -- 1. Ящики с лутом — плотно по всем зонам карты.
+        -- ZDL (ent_zd_loot_chest) есть — используем его; нет — свой ent_zdf_loot_crate,
+        -- чтобы ящики не пропадали из-за отсутствия стороннего аддона.
+        local chestClass = scripted_ents.GetStored("ent_zd_loot_chest") and "ent_zd_loot_chest" or "ent_zdf_loot_crate"
+        local existingChests = #ents.FindByClass("ent_zd_loot_chest") + #ents.FindByClass("ent_zdf_loot_crate")
+        if scripted_ents.GetStored(chestClass) then
             local modes = { "mixed", "tier2", "tier1", "ammo", "med", "tier2", "mixed", "tier3" }
-            local extraChests = math.Clamp(math.floor(span / 900), 0, 18)
-            local targetChests = math.Clamp(math.Round((10 + extraChests) * mult), 6, 45)
+            local extraChests = math.Clamp(math.floor(span / 700), 0, 40)
+            -- Плотность: было 14 + 1.4*extra (8..62). Стало заметно гуще.
+            local targetChests = math.Clamp(math.Round((26 + extraChests * 2.4) * mult), 14, 96)
+            targetChests = math.max(0, targetChests - existingChests)
             for i = 1, targetChests do
                 local band = rings[((i - 1) % #rings) + 1]
                 local pos = pickInBand(band[1], band[2], chestPositions, 280, 480)
                     or pickInBand(350, span + 50, chestPositions, 220, 420)
                 if pos then
-                    local ch = ents.Create("ent_zd_loot_chest")
+                    local ch = ents.Create(chestClass)
                     if IsValid(ch) then
                         local dist = pos:Distance(base)
                         if dist > maxChestDist then maxChestDist = dist end
                         local tier3Chance = (dist >= rFar) and 0.28 or ((dist >= rMid) and 0.16 or 0.08)
                         ch.PresetLootMode = (math.random() < tier3Chance) and "tier3" or modes[(i - 1) % #modes + 1]
-                        ch:SetPos(pos + Vector(0, 0, 6))
+                        ch:SetPos(pos)
                         ch:SetAngles(Angle(0, math.random(0, 359), 0))
                         ch:Spawn(); ch:Activate()
                         chestPositions[#chestPositions + 1] = pos
@@ -1003,13 +1162,23 @@ local function spawnSavedPoints()
             local floorBuckets = {
                 loot = buildDynamicLootPool(4),
                 food = { "food_bread", "food_chips", "food_water", "food_juice", "food_cola", "food_sausage", "food_tushonka", "food_sngr_can", "food_iskra", "food_energy", "food_choco" },
-                med  = { "med_bandage", "med_army", "med_ai2", "med_analgin", "med_orange", "med_morphine", "med_ifak", "med_salewa" },
+                med  = { "med_bandage", "med_bandage_army", "med_esmarch", "med_immob", "med_ai2", "med_analgin", "med_orange", "med_ifak" },
                 ammo = { "ammo_9x19", "ammo_9x18", "ammo_9x21", "ammo_762x25", "ammo_45acp", "ammo_545x39", "ammo_556x45", "ammo_58x42", "ammo_300blk", "ammo_366tkm", "ammo_762x39", "ammo_762x51", "ammo_308me", "ammo_762x54r", "ammo_93x64", "ammo_68x51", "ammo_127x55", "ammo_12x70", "ammo_20x70", "ammo_23x75", "ammo_357", "ammo_40x46" },
-                other = { "rig_bankrobber", "rig_tarzan", "bp_duffle", "bp_daypack", "arm_paca", "helm_ssh68" },
+                other = (function()
+                    local list = {}
+                    for id, gd in pairs(E.Items) do
+                        if gd and (gd.cat == "backpack" or gd.cat == "rig" or gd.cat == "armor")
+                            and (gd.tier or 1) <= 2 and (gd.price or 0) <= 2600 then
+                            list[#list + 1] = id
+                        end
+                    end
+                    if #list == 0 then list = { "bp_duffle", "bp_daypack", "rig_scout" } end
+                    return list
+                end)(),
             }
             local qWorldNeeds = getActiveQuestNeededItems(nil, nil)
-            local extraItems = math.Clamp(math.floor(span / 550), 0, 32)
-            local targetItems = math.Clamp(math.Round((16 + extraItems) * mult), 10, 80)
+            local extraItems = math.Clamp(math.floor(span / 550), 0, 40)
+            local targetItems = math.Clamp(math.Round((24 + extraItems * 1.4) * mult), 12, 110)
             local qWorldBudget = math.min(4, #qWorldNeeds * 2)
             for i = 1, targetItems do
                 local band = rings[((i - 1) % #rings) + 1]
@@ -1025,7 +1194,7 @@ local function spawnSavedPoints()
                     else
                         local cat = pickWeightedCategory(LOOT_WEIGHTS_DEFAULT)
                         local pool = floorBuckets[cat] or floorBuckets.loot
-                        id = (cat == "ammo") and pickAmmoBoxWeighted(pool, nil, 0.60) or pool[math.random(#pool)]
+                        id = (cat == "ammo") and pickAmmoBoxWeighted(pool, nil, 0.60) or E.LootPick(pool)
                     end
                     local d = E.GetDef(id)
                     local amt
@@ -1044,7 +1213,7 @@ local function spawnSavedPoints()
             end
         end
         if E.Quests and E.Quests.SetWalkableCloud then E.Quests.SetWalkableCloud(cloud, base, span, extractPositions) end
-        print(string.format("[GTarkov] Заспавнено: выходы=%d, ящики=%d (до %.0f), лут=%d (до %.0f), облако=%d (макс %.0f)",
+        E.Dbg(string.format("[GTarkov] Заспавнено: выходы=%d, ящики=%d (до %.0f), лут=%d (до %.0f), облако=%d (макс %.0f)",
             #extractPositions, #ents.FindByClass("ent_zd_loot_chest"), maxChestDist, #ents.FindByClass("ent_zdf_world_item"), maxItemDist, cloud and #cloud or 0, maxCloudDist))
     end
 end
@@ -1075,7 +1244,7 @@ local function cleanupRaidZombies()
         end
     end
     if removed > 0 then
-        print(string.format("[GTarkov] Очищено зомби/NPC после эвакуации: %d", removed))
+        E.Dbg(string.format("[GTarkov] Очищено зомби/NPC после эвакуации: %d", removed))
     end
     return removed
 end
@@ -1134,6 +1303,48 @@ local function returnAllToBunker(reason, instant)
     end)
 end
 
+-- Ручное переключение цели наблюдения (ЛКМ у погибшего)
+util.AddNetworkString("ZDF_Ext_SpectateNext")
+net.Receive("ZDF_Ext_SpectateNext", function(_, ply)
+    if not IsValid(ply) or not ply._zdfSpectating then return end
+    local mates = (E.LivingMates and E.LivingMates(ply)) or {}
+    if #mates == 0 then return end
+    local cur = ply:GetObserverTarget()
+    local idx = 1
+    for i, m in ipairs(mates) do
+        if m == cur then idx = (i % #mates) + 1 break end
+    end
+    ply:Spectate(OBS_MODE_CHASE)
+    ply:SpectateEntity(mates[idx])
+    if E.Notify then E.Notify(ply, "Наблюдение: " .. mates[idx]:Nick()) end
+end)
+
+concommand.Add("zdf_spectate_next", function(ply)
+    if not IsValid(ply) then return end
+    net.Start("ZDF_Ext_SpectateNext")
+    net.Send(ply)
+end)
+
+-- Наблюдение: если цель умерла/ушла — переключаемся на другого живого товарища
+timer.Create("ZDF_Ext_DeathSpectate", 1.0, 0, function()
+    if E.IsBunkerMap() then return end
+    for _, p in ipairs(player.GetHumans()) do
+        if IsValid(p) and p._zdfSpectating then
+            local mates = (E.LivingMates and E.LivingMates(p)) or {}
+            if #mates == 0 then
+                if E.FinishSpectating then E.FinishSpectating(p) end
+            else
+                local tgt = p:GetObserverTarget()
+                local okTarget = IsValid(tgt) and tgt:IsPlayer() and tgt:Alive() and tgt._zdfInHub == false and not tgt._zdfExtracted
+                if not okTarget then
+                    p:Spectate(OBS_MODE_CHASE)
+                    p:SpectateEntity(mates[math.random(#mates)])
+                end
+            end
+        end
+    end
+end)
+
 local function checkRaidFinish()
     if E.IsBunkerMap() or raidReturning then return end
     local humans = player.GetHumans()
@@ -1148,12 +1359,56 @@ local function checkRaidFinish()
     end
     if deployed == 0 then return end
     if active == 0 then
+        for _, p in ipairs(humans) do
+            if IsValid(p) and p._zdfSpectating and E.FinishSpectating then E.FinishSpectating(p) end
+        end
         cleanupRaidZombies()
         if E.CV.autoReturn:GetBool() then
             returnAllToBunker("Вылазка завершена. Возвращаемся в бункер!")
         end
     end
 end
+
+-- КООП: живые товарищи, которые ещё в рейде (за ними можно наблюдать)
+local function livingMatesImpl(ply)
+    local out = {}
+    for _, p in ipairs(player.GetHumans()) do
+        if IsValid(p) and p ~= ply and p:Alive() and p._zdfInHub == false and not p._zdfExtracted then
+            out[#out + 1] = p
+        end
+    end
+    return out
+end
+
+-- Переводим погибшего в наблюдатели за живым товарищем (в меню он попадёт только
+-- когда вылазка закончится для всех)
+local function enterDeathSpectateImpl(ply)
+    if not IsValid(ply) then return false end
+    local mates = livingMatesImpl(ply)
+    if #mates == 0 then return false end
+    ply._zdfSpectating = true
+    local tgt = mates[math.random(#mates)]
+    ply:Spectate(OBS_MODE_CHASE)
+    ply:SpectateEntity(tgt)
+    ply:SetMoveType(MOVETYPE_NONE)
+    ply:Freeze(false)
+    if E.Notify then
+        E.Notify(ply, "Вы погибли. Наблюдаете за товарищем — экран результата будет в конце вылазки.", "err")
+    end
+    if E.PlayUISound then E.PlayUISound("ui_click", ply) end
+    return true
+end
+
+local function finishSpectatingImpl(ply)
+    if not IsValid(ply) or not ply._zdfSpectating then return end
+    ply._zdfSpectating = false
+    local info = ply._zdfDeathInfo or {}
+    sendRaidResult(ply, "kia", info)
+end
+
+E.LivingMates = livingMatesImpl
+E.EnterDeathSpectate = enterDeathSpectateImpl
+E.FinishSpectating = finishSpectatingImpl
 
 local function applyDeathRules(ply)
     local prof = E.GetProfile(ply)
@@ -1194,7 +1449,11 @@ local function applyDeathRules(ply)
     end
     local okSave, errSave = pcall(E.SaveProfile, ply)
     if not okSave then ErrorNoHalt("[GTarkov] SaveProfile err: " .. tostring(errSave) .. "\n") end
-    sendRaidResult(ply, status, { lostVal = lostVal, returnIn = 15, topItems = collectTopItems(dropped, 6) })
+    local info = { lostVal = lostVal, returnIn = 15, topItems = collectTopItems(dropped, 6), status = status }
+    ply._zdfDeathInfo = info
+    -- КООП: пока товарищи живы — остаёмся наблюдателями, а не летим в меню
+    if enterDeathSpectateImpl(ply) then return end
+    sendRaidResult(ply, status, info)
 end
 
 local RAID_CFG_FILE = "zdf_extract/raid_settings.json"
@@ -1309,6 +1568,24 @@ local function pickRaidDeployPos(ply)
     return IsValid(ply) and ply:GetPos() or Vector(0, 0, 32)
 end
 
+-- Предупреждение о низком здоровье на сервере (тост + звук). После смерти в рейде HP
+-- сбрасывается к 35% и не восстанавливается — игрок должен это видеть, а не угадывать.
+local function warnLowHealth(ply, where)
+    if not IsValid(ply) or not ply:Alive() then return end
+    local hp = math.max(0, ply:Health())
+    local maxHp = math.max(1, ply:GetMaxHealth())
+    local frac = hp / maxHp
+    if frac >= 0.60 then return end
+    local now = CurTime()
+    if ply._zdfLowHpWarnAt and (now - ply._zdfLowHpWarnAt) < 8 then return end
+    ply._zdfLowHpWarnAt = now
+    if E.Notify then
+        E.Notify(ply, string.format("ЗДОРОВЬЕ %d / %d (%d%%)%s — подлечись, иначе первый же удар зомби станет последним!",
+            math.Round(hp), math.Round(maxHp), math.Round(frac * 100), where or ""), "err")
+    end
+    ply:EmitSound("ui/buttonclickrelease.wav", 62, 100, 0.5)
+end
+
 function E.EnterMenuHub(ply)
     if not IsValid(ply) then return end
     local prof = E.GetProfile(ply) or E.LoadProfile(ply)
@@ -1372,7 +1649,8 @@ function E.EnterMenuHub(ply)
     end
     if prof then E.SaveProfile(ply) end
     E.SyncPlayer(ply)
-    print("[ZDF HUB] EnterMenuHub: " .. ply:Nick() .. " @ " .. game.GetMap())
+    E.Dbg("[ZDF HUB] EnterMenuHub: " .. ply:Nick() .. " @ " .. game.GetMap())
+    warnLowHealth(ply, " в бункере")
 end
 
 function E.DeployFromHub(ply)
@@ -1387,6 +1665,8 @@ function E.DeployFromHub(ply)
     ply:SetNWBool("ZDF_InHub", false)
     ply._zdfExtracted = false
     ply._zdfMIA = false
+    ply._zdfSpectating = false
+    ply._zdfDeathInfo = nil
     if not ply:Alive() then ply:Spawn() else ply:UnSpectate() end
     ply:RemoveFlags(FL_NOTARGET)
     ply:GodDisable()
@@ -1395,6 +1675,8 @@ function E.DeployFromHub(ply)
     ply:SetNotSolid(false)
     ply:SetMoveType(MOVETYPE_WALK)
     ply:Freeze(false)
+    -- Tarkov Pack ломает ноги за падение >6 м: спавн/телепорт падением не считаем
+    if E.ExtPack and E.ExtPack.Grace then E.ExtPack.Grace(ply, 3) end
     local otherActive = false
     for _, p in ipairs(player.GetHumans()) do
         if IsValid(p) and p ~= ply and p._zdfInHub == false and not p._zdfExtracted then
@@ -1405,12 +1687,13 @@ function E.DeployFromHub(ply)
         timer.Remove("ZDF_Ext_ReturnBunkerTimer")
         raidReturning = false
     end
-    local chestMissing = scripted_ents.GetStored("ent_zd_loot_chest") ~= nil and #ents.FindByClass("ent_zd_loot_chest") == 0
+    local chestMissing = ((#ents.FindByClass("ent_zd_loot_chest") + #ents.FindByClass("ent_zdf_loot_crate")) == 0)
     local extractMissing = E.CV.autoExtracts:GetBool() and #ents.FindByClass("ent_zdf_extract") == 0
     local worldMissing = #ents.FindByClass("ent_zdf_world_item") < 4
     if not otherActive and (raidNeedsRespawn or extractMissing or chestMissing or worldMissing) then
         cleanupRaidLoot(true)
         cleanupRaidZombies()
+        if E.SpecialZombies and E.SpecialZombies.ResetState then E.SpecialZombies.ResetState() end
         walkableCache.pts = nil
         raidNeedsRespawn = false
         spawnSavedPoints()
@@ -1447,14 +1730,36 @@ function E.DeployFromHub(ply)
     raidReturning = false
     if E.Quests and E.Quests.OnPlayerDeploy then E.Quests.OnPlayerDeploy(ply) end
     E.SyncPlayer(ply)
-    print("[ZDF HUB] DeployFromHub: " .. ply:Nick() .. " @ " .. game.GetMap())
+    E.Dbg("[ZDF HUB] DeployFromHub: " .. ply:Nick() .. " @ " .. game.GetMap())
     ply:EmitSound("ambient/machines/thumper_startup1.wav", 65, 110, 0.5)
     E.Notify(ply, "ВЫЛАЗКА (" .. E.GetDeathModeLabel() .. "): лутайте [E], держитесь и выходите на зелёной точке!")
+    warnLowHealth(ply, " на вылазке")
 end
 
 net.Receive("ZDF_Ext_HubDeploy", function(_, ply)
     if not IsValid(ply) or not ply._zdfInHub then return end
     E.DeployFromHub(ply)
+    -- КООП: если ушёл лидер лобби — забирает с собой тех, кто нажал «ГОТОВ».
+    -- Так не нужны ни F8, ни отдельная кнопка старта: одна кнопка «В РЕЙД».
+    local C = E.Coop
+    if C and istable(C.Ready) and E.CV and E.CV.coopLobby and E.CV.coopLobby:GetBool() then
+        local leader = C.Leader and C.Leader()
+        if leader == ply then
+            local pulled = 0
+            for _, m in ipairs(player.GetHumans()) do
+                if IsValid(m) and m ~= ply and m._zdfInHub then
+                    local sid = m:SteamID64()
+                    if sid ~= "" and C.Ready[sid] then
+                        C.Ready[sid] = nil
+                        E.DeployFromHub(m)
+                        E.Notify(m, "Лидер начал вылазку — идёте вместе.")
+                        pulled = pulled + 1
+                    end
+                end
+            end
+            if pulled > 0 and C.Broadcast then C.Broadcast() end
+        end
+    end
 end)
 
 net.Receive("ZDF_Ext_HubReturn", function(_, ply)
@@ -1576,7 +1881,7 @@ local function countHostiles()
     for _, n in ipairs(ents.GetAll()) do
         if IsValid(n) and (n:IsNPC() or n:IsNextBot()) and n:Health() > 0 then
             local cls = string.lower(n:GetClass() or "")
-            if string.find(cls, "zombie", 1, true) or string.find(cls, "headcrab", 1, true) or string.find(cls, "antlion", 1, true) then
+            if string.find(cls, "zombie", 1, true) or string.find(cls, "zombine", 1, true) or string.find(cls, "headcrab", 1, true) or string.find(cls, "antlion", 1, true) then
                 c = c + 1
             end
         end
@@ -1593,39 +1898,175 @@ local function spawnRaidZombie()
     local base = humans[math.random(#humans)]:GetPos()
     local pos = findSafeGroundAround(base, 650, 1750)
     if not pos then return end
-    local roll = math.random(100)
-    local cls = (roll > 96) and "npc_antlionguard" or (roll > 82 and "npc_poisonzombie" or (roll > 56 and "npc_fastzombie" or "npc_zombie"))
+
+    local SZ = E.SpecialZombies
+    local specCfg = nil
+    local cls = "npc_zombie"
+    -- 14% шанс на одного из 5 необычных зомби (с учётом лимитов и кулдаунов)
+    if SZ and SZ.PickVariant and math.random() < 0.14 then
+        specCfg = SZ.PickVariant()
+    end
+    if specCfg then
+        cls = specCfg.cls
+    else
+        local roll = math.random(1000)
+        if roll > 980 and (not SZ or SZ.CanSpawnRareClass("npc_antlionguard")) then
+            cls = "npc_antlionguard"
+        elseif roll > 945 and (not SZ or SZ.CanSpawnRareClass("npc_poisonzombie")) then
+            cls = "npc_poisonzombie"
+        elseif roll > 845 then
+            cls = "npc_zombine"
+        elseif roll > 695 then
+            cls = "npc_fastzombie"
+        else
+            cls = "npc_zombie"
+        end
+    end
+
     local n = ents.Create(cls)
     if not IsValid(n) then return end
     n:SetPos(pos + Vector(0, 0, 8))
     n:SetAngles(Angle(0, math.random(0, 359), 0))
     n:Spawn(); n:Activate()
-    local hpMult = math.Clamp(E.CV.enemyHP:GetFloat(), 0.5, 4.0)
-    local baseHP = (cls == "npc_antlionguard") and 650 or (cls == "npc_poisonzombie" and 240 or (cls == "npc_fastzombie" and 75 or 110))
-    n:SetMaxHealth(math.Round(baseHP * hpMult))
-    n:SetHealth(math.Round(baseHP * hpMult))
+    if specCfg and SZ and SZ.Apply then
+        SZ.Apply(n, specCfg)
+    else
+        local hpMult = math.Clamp(E.CV.enemyHP:GetFloat(), 0.5, 4.0)
+        local baseHP = (cls == "npc_antlionguard") and 650 or (cls == "npc_poisonzombie" and 230 or (cls == "npc_zombine" and 145 or (cls == "npc_fastzombie" and 70 or 110)))
+        n:SetMaxHealth(math.Round(baseHP * hpMult))
+        n:SetHealth(math.Round(baseHP * hpMult))
+        if SZ and SZ.MarkRareClassSpawned then SZ.MarkRareClassSpawned(cls) end
+    end
     n:SetNWBool("ZDF_RaidNPC", true)
     local target = humans[math.random(#humans)]
     if n.SetEnemy then n:SetEnemy(target) end
     if n.UpdateEnemyMemory then n:UpdateEnemyMemory(target, target:GetPos()) end
 end
 
+-- ═══ СЛУЧАЙНЫЕ СОБЫТИЯ РЕЙДА (HUB-V5.9.18) ═══
+-- Аирдроп с ценным лутом, прорыв заражённых и «золотой час» на лут.
+-- Запускаются сами: в среднем раз в 2-4 минуты, всем в рейде приходит уведомление.
+E.RaidEventMult = E.RaidEventMult or 1.0
+E._raidEventNext = E._raidEventNext or 0
+
+local function raidEventAnnounce(msg)
+    for _, p in ipairs(player.GetAll()) do
+        if IsValid(p) and p:Alive() and not p._zdfExtracted then
+            if E.Notify then E.Notify(p, msg) end
+            p:EmitSound("buttons/blip2.wav", 70, 100, 0.5)
+        end
+    end
+end
+
+local function raidEventPos(minD, maxD)
+    local humans = {}
+    for _, p in ipairs(player.GetAll()) do
+        if IsValid(p) and p:Alive() and not p._zdfExtracted and p._zdfInHub == false then
+            humans[#humans + 1] = p
+        end
+    end
+    if #humans == 0 then return nil end
+    local base = humans[math.random(#humans)]:GetPos()
+    return findSafeGroundAround(base, minD, maxD)
+end
+
+local function eventAirdrop()
+    local pos = raidEventPos(420, 900)
+    if not pos then return false end
+    local spawned = false
+    if scripted_ents.GetStored("ent_zd_loot_chest") then
+        local ch = ents.Create("ent_zd_loot_chest")
+        if IsValid(ch) then
+            ch.PresetLootMode = "rare"
+            ch:SetPos(pos + Vector(0, 0, 6))
+            ch:SetAngles(Angle(0, math.random(0, 359), 0))
+            ch:Spawn()
+            ch:Activate()
+            ch:SetNWBool("ZDF_Airdrop", true)
+            -- радиомаяк: писк раз в 6 секунд, чтобы ящик реально можно было найти
+            timer.Create("ZDF_Ext_AirdropBeacon", 6, 15, function()
+                if not IsValid(ch) then return end
+                for _, p in ipairs(player.GetAll()) do
+                    if IsValid(p) then p:EmitSound("buttons/button17.wav", 55, 120, 0.35) end
+                end
+            end)
+            spawned = true
+        end
+    end
+    if not spawned then
+        -- без ZDL: ценный лут просто рассыпается на землю
+        local val = {}
+        for id, d in pairs(E.Items or {}) do
+            if d and d.cat == "loot" and (d.tier or 1) >= 3 then val[#val + 1] = id end
+        end
+        if #val > 0 then
+            for _ = 1, 3 do
+                local id = (E.LootPick and E.LootPick(val)) or val[math.random(#val)]
+                if id then
+                    E.SpawnWorldItem(pos + Vector(math.random(-30, 30), math.random(-30, 30), 12),
+                        Vector(0, 0, 0), G.NewItem(id, 1))
+                end
+            end
+            spawned = true
+        end
+    end
+    if spawned then
+        raidEventAnnounce("АИРДРОП: неподалёку сброшен ящик с ценным лутом — ищите по писку маяка!")
+    end
+    return spawned
+end
+
+local function eventSwarm()
+    local n = math.random(5, 10)
+    for _ = 1, n do spawnRaidZombie() end
+    raidEventAnnounce(string.format("ПРОРЫВ: %d заражённых идут на вас!", n))
+    return true
+end
+
+local function eventGoldHour()
+    E.RaidEventMult = 1.8
+    raidEventAnnounce("ЗОЛОТОЙ ЧАС: 90 секунд лут в ящиках заметно богаче!")
+    timer.Create("ZDF_Ext_GoldHourEnd", 90, 1, function()
+        E.RaidEventMult = 1.0
+        for _, p in ipairs(player.GetAll()) do
+            if IsValid(p) and E.Notify then E.Notify(p, "Золотой час закончился.") end
+        end
+    end)
+    return true
+end
+
+timer.Create("ZDF_Ext_RaidEvents", 45, 0, function()
+    if E.IsBunkerMap() then return end
+    if (GetGlobalFloat("ZDF_RaidEnd", 0) or 0) <= 0 then return end
+    local now = CurTime()
+    if now < (E._raidEventNext or 0) then return end
+    E._raidEventNext = now + math.random(110, 220)
+    local roll = math.random()
+    if roll < 0.36 then
+        eventAirdrop()
+    elseif roll < 0.74 then
+        eventSwarm()
+    else
+        eventGoldHour()
+    end
+end)
+
 hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
     if E.IsBunkerMap() or not IsValid(npc) then return end
     local cls = string.lower(npc:GetClass() or "")
-    local isZ = npc:GetNWBool("ZDF_RaidNPC", false) or string.find(cls, "zombie", 1, true) or string.find(cls, "antlion", 1, true)
+    local isZ = npc:GetNWBool("ZDF_RaidNPC", false) or string.find(cls, "zombie", 1, true) or string.find(cls, "zombine", 1, true) or string.find(cls, "antlion", 1, true)
     if not isZ then return end
     local ply = IsValid(attacker) and attacker:IsPlayer() and attacker or nil
     if IsValid(ply) then
         local prof = E.GetProfile(ply)
         if prof then
-            local mult = (cls == "npc_antlionguard") and 8 or (cls == "npc_poisonzombie" and 3 or (cls == "npc_fastzombie" and 1.5 or 1))
+            local mult = (cls == "npc_antlionguard") and 8 or (cls == "npc_poisonzombie" and 2.5 or (cls == "npc_zombine" and 1.3 or (cls == "npc_fastzombie" and 1.4 or 1)))
             local rew = math.floor(E.CV.killReward:GetInt() * mult)
             prof.cash = (prof.cash or 0) + rew
             prof.kills = (prof.kills or 0) + 1
             local st = ensureRaidStats(ply, prof)
             st.kills = (st.kills or 0) + 1
-            local isHs = npc.LastHitGroup and npc:LastHitGroup() == HITGROUP_HEAD or false
+            local isHs = (E.IsNPCHeadshot and E.IsNPCHeadshot(npc)) or (npc.LastHitGroup and npc:LastHitGroup() == HITGROUP_HEAD) or false
             if isHs then
                 st.headshots = (st.headshots or 0) + 1
             end
@@ -1633,9 +2074,14 @@ hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
             if E.Quests and E.Quests.OnNPCKilled then E.Quests.OnNPCKilled(ply, cls, isHs) end
         end
     end
-    -- Лут-сумки с зомби
     local lootMult = math.Clamp(E.CV.lootMult:GetFloat(), 0.3, 3.0)
-    local dropChance = (cls == "npc_antlionguard") and 1.0 or (cls == "npc_poisonzombie" and 0.85 or math.min(0.85, 0.55 * lootMult))
+    -- Особые зомби имеют собственную логику смерти и сбалансированный лут
+    if npc._zdfSpec and E.SpecialZombies and E.SpecialZombies.HandleDeath then
+        E.SpecialZombies.HandleDeath(npc, ply, lootMult)
+        return
+    end
+    -- Лут-сумки с зомби (без завала шприцами!)
+    local dropChance = (cls == "npc_antlionguard") and 1.0 or (cls == "npc_poisonzombie" and 0.75 or math.min(0.80, 0.52 * lootMult))
     if math.random() < dropChance then
         local items = {}
         if cls == "npc_antlionguard" then
@@ -1646,20 +2092,34 @@ hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
             items[#items + 1] = G.NewItem(hiLoot[math.random(#hiLoot)], 1)
         elseif cls == "npc_poisonzombie" then
             items[#items + 1] = G.NewItem("loot_reagent", 1)
-            items[#items + 1] = G.NewItem(math.random(2) == 1 and "med_army" or "med_hercules", 1)
-            items[#items + 1] = G.NewItem("food_tushonka", 1)
+            if math.random() < 0.38 then
+                local common = { "med_bandage", "med_esmarch", "med_analgin", "med_ai2", "food_water", "food_cracker" }
+                items[#items + 1] = G.NewItem(common[math.random(#common)], 1)
+            end
+            -- Шприц с ядовитого зомби теперь редкость (8%!), а не 50% M.U.L.E.
+            if math.random() < 0.08 then
+                local inj = (math.random() < 0.60) and "med_tg12" or ((math.random() < 0.75) and "med_morphine" or "med_adrenaline")
+                items[#items + 1] = G.NewItem(inj, 1)
+            end
         else
             local zombieBuckets = {
                 loot = buildDynamicLootPool(3),
                 food = { "food_cracker", "food_bread", "food_sausage", "food_tushonka", "food_sngr_can", "food_energy", "food_chips", "food_choco", "food_vodka", "food_water", "food_juice", "food_cola" },
-                med  = { "med_bandage", "med_orange", "med_ai2", "med_analgin", "med_morphine", "med_army" },
+                med  = { "med_bandage", "med_bandage_army", "med_esmarch", "med_immob", "med_orange", "med_ai2", "med_analgin" },
                 ammo = { "ammo_9x19", "ammo_9x18", "ammo_9x21", "ammo_762x25", "ammo_45acp", "ammo_545x39", "ammo_556x45", "ammo_58x42", "ammo_300blk", "ammo_366tkm", "ammo_762x39", "ammo_762x51", "ammo_308me", "ammo_762x54r", "ammo_93x64", "ammo_68x51", "ammo_127x55", "ammo_12x70", "ammo_20x70", "ammo_23x75" },
             }
-            local nDrops = (math.random() < 0.40) and 2 or 1
+            local nDrops = (math.random() < 0.38) and 2 or 1
             for _ = 1, nDrops do
                 local cat = pickWeightedCategory(LOOT_WEIGHTS_ZOMBIE)
                 local pool = zombieBuckets[cat] or zombieBuckets.loot
-                local id = (cat == "ammo") and pickAmmoBoxWeighted(pool, ply, 0.70) or pool[math.random(#pool)]
+                local id
+                if cat == "ammo" then
+                    id = pickAmmoBoxWeighted(pool, ply, 0.70)
+                elseif cat == "med" and math.random() < 0.04 then
+                    id = "med_morphine"
+                else
+                    id = pool[math.random(#pool)]
+                end
                 local d = E.GetDef(id)
                 items[#items + 1] = G.NewItem(id, (d and d.cat == "ammo") and math.min(d.packAmt or 24, 24) or 1)
             end
@@ -1669,7 +2129,7 @@ hook.Add("OnNPCKilled", "ZDF_Ext_NPCReward", function(npc, attacker)
                 items[#items + 1] = G.NewItem(qz, (qd and qd.cat == "ammo") and math.min(qd.packAmt or 20, 20) or 1)
             end
         end
-        E.SpawnLootBag(npc:GetPos(), cls == "npc_antlionguard" and "Трофеи босса" or "Хабар с заражённого", items)
+        E.SpawnLootBag(npc:GetPos(), cls == "npc_antlionguard" and "Трофеи босса" or (cls == "npc_poisonzombie" and "Ядовитый заражённый" or "Хабар с заражённого"), items)
     end
 end)
 
@@ -1753,6 +2213,8 @@ timer.Create("ZDF_Ext_RaidTick", 0.25, 0, function()
                     -- Захватываем реальный остаток патронов в каждом стволе ДО StripWeapons и сохранения!
                     if p:Alive() and E.CaptureWeaponClips then E.CaptureWeaponClips(p) end
                     p._zdfExtracted = true
+                    -- после эвакуации игрока переносит на другую карту: не считаем это падением
+                    if E.ExtPack and E.ExtPack.Grace then E.ExtPack.Grace(p, 5) end
                     local prof = E.GetProfile(p)
                     local bonus = math.max(0, E.CV.extractBonus:GetInt())
                     local st = ensureRaidStats(p, prof)

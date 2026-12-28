@@ -37,7 +37,7 @@ end
 function Q.GetLevelFromXP(xp)
     xp = math.max(0, math.floor(tonumber(xp) or 0))
     local lvl = 1
-    while lvl < 60 do
+    while lvl < 250 do
         local nxt = Q.XPForLevel(lvl + 1)
         if xp < nxt then
             local curBase = Q.XPForLevel(lvl)
@@ -47,7 +47,7 @@ function Q.GetLevelFromXP(xp)
         end
         lvl = lvl + 1
     end
-    return 60, 0, 1, 1
+    return 250, 0, 1, 1
 end
 
 -- ── Скидка у торговца по суммарной репутации (0%..18%) ──
@@ -572,12 +572,23 @@ function Q.GetObjProgress(prof, qid, idx)
     return math.max(0, math.floor(tonumber(qs.prog[tostring(idx)] or qs.prog[idx]) or 0))
 end
 
-function Q.CountOwnedItem(prof, itemId)
+-- Общий схрон (кооп) живёт НЕ в prof.stash, а в отдельной сетке. Без этого
+-- серверная проверка «есть ли предмет» видела 0 при «В наличии: 1» в окне.
+function Q.StashGridFor(ply)
+    if IsValid(ply) and E.StashGrid then
+        local ok, g = pcall(E.StashGrid, ply)
+        if ok and istable(g) then return g end
+    end
+    return nil
+end
+
+function Q.CountOwnedItem(prof, itemId, ply)
     if not prof or not itemId or not E.Grid then return 0 end
     local G = E.Grid
+    local shared = Q.StashGridFor(ply)
     local total = 0
     for _, gn in ipairs({ "stash", "backpack", "rig", "pockets", "pouch" }) do
-        local g = G.GetContainer(prof, gn)
+        local g = (gn == "stash" and shared) or G.GetContainer(prof, gn)
         if g and g.items then
             for _, it in ipairs(g.items) do
                 if it.id == itemId then

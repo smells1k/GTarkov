@@ -464,6 +464,9 @@ function E.OpenRaidResultScreen(info)
             tostring(info.nick or LocalPlayer():Nick()),
             string.upper(tostring(info.map or game.GetMap())),
             tostring(info.deathMode ~= "" and info.deathMode or "РЕЙД"))
+        if isstring(info.killer) and info.killer ~= "" then
+            metaLine = metaLine .. "   •   УБИЛ: " .. info.killer
+        end
         draw.SimpleText(fitText(metaLine, "ZDF_Ext_Small", cardW - 60), "ZDF_Ext_Small", midX, cy + 106, C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
         surface.SetDrawColor(C.lineDk)

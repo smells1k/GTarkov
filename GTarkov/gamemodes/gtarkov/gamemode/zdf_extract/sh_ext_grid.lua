@@ -725,11 +725,15 @@ function G.MakeStarterProfile(cash)
         stash    = G.NewGrid(math.Clamp(E.CV.stashW:GetInt(), 6, 18), math.Clamp(E.CV.stashH:GetInt(), 8, 120)),
         ammo     = {},
     }
-    -- Стартовый кейс для инъекторов прямо в защищённом подсумке (ТОЛЬКО шприцы — кладём Морфин, а не АИ-2!)
-    local injCase = G.NewItem("case_injector", 1)
-    if injCase and injCase.inner then
-        G.AddItem(injCase.inner, G.NewItem("med_morphine", 1))
-        G.AddItem(prof.pouch, injCase)
+    -- Кейс для инъекторов БОЛЬШЕ НЕ ВЫДАЁТСЯ на старте: это Tier-3 контейнер, ему
+    -- нечего делать в руках новичка с 6000$. По умолчанию выключено, включается
+    -- конваром zdf_starter_injcase 1 (для тестов/старых сохранений).
+    if E.CV.starterInjCase and E.CV.starterInjCase:GetBool() then
+        local injCase = G.NewItem("case_injector", 1)
+        if injCase and injCase.inner then
+            G.AddItem(injCase.inner, G.NewItem("med_morphine", 1))
+            G.AddItem(prof.pouch, injCase)
+        end
     end
     G.AddItem(prof.pouch,    G.NewItem("med_analgin", 1))
 

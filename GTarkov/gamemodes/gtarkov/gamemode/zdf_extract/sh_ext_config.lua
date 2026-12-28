@@ -12,18 +12,30 @@ E.CV = {
     raidTimer      = CreateConVar("zdf_raid_timer",          "900",   FLAGS_R, "Таймер вылазки в секундах (0=без лимита)", 0, 3600),
     extractTime    = CreateConVar("zdf_raid_extract_time",   "7",     FLAGS_R, "Время удержания зоны эвакуации (сек)", 2, 30),
     autoExtracts   = CreateConVar("zdf_raid_auto_extracts",  "1",     FLAGS_R, "Автоматически создавать точки эвакуации, если их нет на карте", 0, 1),
-    lootMult       = CreateConVar("zdf_raid_loot_mult",      "1.0",   FLAGS_R, "Множитель количества и редкости лута в вылазках", 0.3, 3.0),
+    lootMult       = CreateConVar("zdf_raid_loot_mult",      "1.4",   FLAGS_R, "Множитель количества и редкости лута в вылазках", 0.3, 3.0),
     enemyDensity   = CreateConVar("zdf_raid_enemy_density",  "1.0",   FLAGS_R, "Плотность автоспавна зомби в вылазке (0=только ZNS)", 0, 3.0),
     enemyHP        = CreateConVar("zdf_raid_enemy_hp",       "1.0",   FLAGS_R, "Множитель здоровья зомби в вылазке", 0.5, 4.0),
+    specialZombies = CreateConVar("zdf_raid_special_zombies","1",     FLAGS_R, "1=необычные зомби (броненосец, гончая, кислотник, банши, уголёк), 0=только обычные", 0, 1),
     weightSoft     = CreateConVar("zdf_weight_soft",         "25",    FLAGS_R, "Порог лёгкого перегруза (кг)", 10, 120),
     weightMax      = CreateConVar("zdf_weight_max",          "45",    FLAGS_R, "Максимальный переносимый вес (кг)", 20, 200),
-    startCash      = CreateConVar("zdf_start_cash",          "8500",  FLAGS_R, "Стартовые деньги $ для нового игрока", 0, 50000),
-    killReward     = CreateConVar("zdf_raid_kill_reward",    "10",    FLAGS_R, "Деньги за убийство обычного зомби в вылазке", 0, 500),
-    extractBonus   = CreateConVar("zdf_raid_extract_bonus",  "150",   FLAGS_R, "Бонус $ за успешную эвакуацию", 0, 5000),
+    coopKeys       = CreateConVar("zdf_coop_keys",            "0",     FLAGS_R, "Хоткеи лобби: F7 готов / F8 вылазка (по умолчанию мышью)", 0, 1),
+    starterInjCase = CreateConVar("zdf_starter_injcase",     "0",     FLAGS_R, "Выдавать новичку кейс для инъекторов в подсумок (1 = выдавать)", 0, 1),
+    startCash      = CreateConVar("zdf_start_cash",          "6000",  FLAGS_R, "Стартовые деньги $ для нового игрока", 0, 50000),
+    killReward     = CreateConVar("zdf_raid_kill_reward",    "6",     FLAGS_R, "Деньги за убийство обычного зомби в вылазке", 0, 500),
+    extractBonus   = CreateConVar("zdf_raid_extract_bonus",  "100",   FLAGS_R, "Бонус $ за успешную эвакуацию", 0, 5000),
     hungerEnabled  = CreateConVar("zdf_hunger_enabled",      "1",     FLAGS_R, "1=расход сытости и воды, 0=выкл", 0, 1),
     bunkerMap      = CreateConVar("zdf_bunker_map",          "gm_construct", FLAGS, "Имя карты-бункера (без .bsp). На ней безопасный схрон, торговец и запуск вылазок."),
     raidMaps       = CreateConVar("zdf_raid_maps",           "",      FLAGS_R, "Список карт вылазки через запятую (пусто = авто-поиск всех карт кроме бункера)"),
-    buySellRatio   = CreateConVar("zdf_trader_sell_ratio",   "0.42",  FLAGS_R, "Доля цены при продаже предметов торговцу", 0.2, 0.95),
+    buySellRatio   = CreateConVar("zdf_trader_sell_ratio",   "0.30",  FLAGS_R, "Доля цены при продаже предметов торговцу", 0.2, 0.95),
+    -- служебный маркер: однократная миграция цен на уже существующих серверах (HUB-V5.9.9)
+    eco599         = CreateConVar("zdf_eco_599",             "0",     FCVAR_ARCHIVE, "Служебный маркер миграции экономики HUB-V5.9.9"),
+    cvDebug        = CreateConVar("zdf_debug",               "0",     FLAGS_R, "1 = подробные логи GTarkov в консоль (по умолчанию тихо)", 0, 1),
+    coopLobby      = CreateConVar("zdf_coop_lobby",          "1",     FCVAR_ARCHIVE, "1 = кооп-лобби в бункере (F7 готов, F8 старт группы)", 0, 1),
+    coopSharedStash = CreateConVar("zdf_coop_shared_stash",  "1",     FCVAR_ARCHIVE, "1 = ОБЩИЙ схрон на всех игроков", 0, 1),
+    coopStashMigrated = CreateConVar("zdf_coop_stash_migrated", "0",  FCVAR_ARCHIVE, "Служебный маркер переноса личных схронов в общий", 0, 1),
+    coopSharedSearch = CreateConVar("zdf_coop_shared_search", "1",  FCVAR_ARCHIVE, "1 = обыск контейнера общий для всех (кто обыскал - видят все)", 0, 1),
+    coopHealMate   = CreateConVar("zdf_coop_heal_mate",      "1",   FCVAR_ARCHIVE, "1 = можно лечить товарища по H (медикаменты из своих карманов)", 0, 1),
+    coopHealRange  = CreateConVar("zdf_coop_heal_range",     "160", FCVAR_ARCHIVE, "Дистанция медпомощи товарищу", 60, 400),
     traderAmmoFee  = CreateConVar("zdf_ammo_price",          "75",    FLAGS_R, "Базовая цена пачки патронов у торговца", 10, 1000),
     dropOnDeath    = CreateConVar("zdf_raid_drop_bag",       "1",     FLAGS_R, "1=сбрасывать рюкзак с потерянным лутом при смерти в рейде", 0, 1),
     autoReturn     = CreateConVar("zdf_raid_auto_return",    "1",     FLAGS_R, "1=автоматически менять карту на бункер после эвакуации/гибели отряда", 0, 1),
@@ -140,6 +152,14 @@ function E.GetAllowedMaps()
         table.sort(out)
     end
     return out
+end
+
+-- Единая тихая печать (HUB-V5.9.12): по умолчанию в консоль НИЧЕГО не пишется.
+-- Включить подробные логи: zdf_debug 1
+function E.Dbg(...)
+    local cv = E.CV and E.CV.cvDebug
+    if not cv or cv:GetInt() ~= 1 then return end
+    print(...)
 end
 
 function E.FormatMoney(n)

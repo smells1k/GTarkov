@@ -32,6 +32,8 @@ loadServer("zombie_fort/sv_zdf_wmodel.lua")
 loadShared("zdf_extract/sh_ext_config.lua")
 loadShared("zdf_extract/sh_ext_eft_ui.lua")
 loadShared("zdf_extract/sh_ext_tarkov_med.lua")
+-- Мост к Tarkov Pack (Movement/Animations/Voice Lines): грузится после медицины
+loadShared("zdf_extract/sh_ext_extpack.lua")
 loadShared("zdf_extract/sh_ext_spt_data.lua")
 loadShared("zdf_extract/sh_ext_items.lua")
 loadShared("zdf_extract/sh_ext_atts.lua")
@@ -46,8 +48,15 @@ loadServer("zdf_extract/sv_ext_inventory.lua")
 loadServer("zdf_extract/sv_ext_mags.lua")
 loadServer("zdf_extract/sv_ext_trader.lua")
 loadServer("zdf_extract/sv_ext_raid.lua")
+loadServer("zdf_extract/sv_ext_special_zombies.lua")
 loadServer("zdf_extract/sv_ext_quests.lua")
 loadServer("zdf_extract/sv_ext_sharktonic.lua")
+-- Студия съёмки/спавнер — НЕ для публики: грузим только если файл лежит в сборке
+-- (админская версия кладёт его вручную)
+if file.Exists("gamemodes/gtarkov/gamemode/zdf_extract/sv_ext_studio.lua", "GAME") then
+    loadServer("zdf_extract/sv_ext_studio.lua")
+end
+loadServer("zdf_extract/sv_ext_coop.lua")
 
 loadClient("zdf_extract/cl_ext_custom_meshes.lua")
 loadClient("zdf_extract/cl_ext_custom_meshes_ammo2.lua")
@@ -65,9 +74,28 @@ loadClient("zdf_extract/cl_ext_eft_screen.lua")
 loadClient("zdf_extract/cl_ext_raid_ui.lua")
 loadClient("zdf_extract/cl_ext_menu_hub.lua")
 loadClient("zdf_extract/cl_ext_sharktonic.lua")
+if file.Exists("gamemodes/gtarkov/gamemode/zdf_extract/cl_ext_studio.lua", "GAME") then
+    loadClient("zdf_extract/cl_ext_studio.lua")
+end
+loadClient("zdf_extract/cl_ext_coop.lua")
 
 function GM:IsBunker()
     return ZDF and ZDF.Extract and ZDF.Extract.IsBunkerMap and ZDF.Extract.IsBunkerMap() or false
 end
 
-print("[GTarkov] BUILD 2026-12-24-GTARKOV-HUB-V5.6.5 загружен (zdf_menu_hub=" .. tostring(ZDF.Extract.CV and ZDF.Extract.CV.menuHub and ZDF.Extract.CV.menuHub:GetString() or "?") .. ").")
+ZDF.Extract.BUILD = "GTARKOV-HUB-V5.9.49"
+
+if SERVER then
+    concommand.Add("zdf_build", function(ply)
+        local cash = ZDF.Extract.CV and ZDF.Extract.CV.startCash
+        local line = "[GTarkov] BUILD " .. ZDF.Extract.BUILD .. " (сервер) | zdf_start_cash = "
+            .. tostring(cash and cash:GetInt() or "?")
+        if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, line) else print(line) end
+    end)
+else
+    concommand.Add("zdf_build", function()
+        MsgC(Color(120, 220, 120), "[GTarkov] BUILD " .. tostring(ZDF.Extract.BUILD) .. " (клиент)\n")
+    end)
+end
+
+print("[GTarkov] BUILD 2026-12-24-GTARKOV-HUB-V5.9.49 загружен (zdf_menu_hub=" .. tostring(ZDF.Extract.CV and ZDF.Extract.CV.menuHub and ZDF.Extract.CV.menuHub:GetString() or "?") .. ").")

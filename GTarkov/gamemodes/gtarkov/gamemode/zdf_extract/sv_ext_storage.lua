@@ -46,8 +46,25 @@ function E.LoadProfile(ply)
     ply:SetNWInt("ZDF_Cash", prof.cash or 0)
     ply:SetNWInt("ZDF_XP", prof.xp or 0)
     ply:SetNWInt("ZDF_Level", prof.level or 1)
+    -- сразу привязываем общий схрон (иначе до таймера успеют записать в пустую копию)
+    if E.Coop and E.Coop.BindSharedStash then pcall(E.Coop.BindSharedStash, ply) end
     return prof
 end
+
+-- Игрок, который только зашёл (или после вайпа), ещё НЕ в рейде: он в хебе/меню.
+-- Без этого клиентский HUD (полосы HP, манекен, подсказки) висел поверх главного меню.
+hook.Add("PlayerInitialSpawn", "ZDF_Ext_HubFlag", function(ply)
+    timer.Simple(0.2, function()
+        if not IsValid(ply) or not ply:IsPlayer() then return end
+        if E.IsBunkerMap and E.IsBunkerMap() then
+            ply._zdfInHub = true
+            ply:SetNWBool("ZDF_InHub", true)
+        elseif ply._zdfInHub == nil then
+            ply._zdfInHub = true
+            ply:SetNWBool("ZDF_InHub", true)
+        end
+    end)
+end)
 
 function E.GetProfile(ply)
     if not IsValid(ply) then return nil end
@@ -92,7 +109,16 @@ function E.SaveProfile(ply)
         end
     end
     ensureDirs()
-    local out = util.TableToJSON(prof, true)
+    -- Если схрон общий, prof.stash - это ссылка на общую сетку. В файл игрока
+    -- её содержимое писать нельзя (дубли данных и «воскрешение» вещей при
+    -- переключении режима). Отдаём копию с пустым схроном.
+    local saveProf = prof
+    if E.Coop and E.Coop.SharedStashEnabled and E.Coop.SharedStashEnabled() then
+        saveProf = table.Copy(prof)
+        local st = prof.stash
+        saveProf.stash = G.NewGrid(st and st.w or 10, st and st.h or 30)
+    end
+    local out = util.TableToJSON(saveProf, true)
     if not out then return false end
     file.Write(playerPath(sid), out)
     ply:SetNWInt("ZDF_Cash", prof.cash or 0)
@@ -113,8 +139,71 @@ function E.LoadMapPoints(prefix, mapName)
     return istable(t) and t or {}
 end
 
+-- Полный сброс здоровья игрока к максимуму (Tarkov Health) + еда/вода/стамина.
+function E.ResetHealth(ply, prof)
+    if not IsValid(ply) then return end
+    prof = prof or (E.Profiles and E.Profiles[ply])
+    ply._zdfPoisonRec = nil
+    ply._zdfStimUntil = nil
+    ply._zdfThEffectsRestored = nil
+    ply._zdfSurvRestored = nil
+    if E.TM and E.TM.HealFullForBunker then
+        pcall(E.TM.HealFullForBunker, ply)
+    end
+    if ply.TH and istable(ply.TH.cap) then
+        for k in pairs(ply.TH.cap) do ply.TH.cap[k] = 1 end
+    end
+    if prof then
+        prof.stamina = 100
+        prof.hunger = 100
+        prof.water = 100
+    end
+    if ply:Alive() then
+        ply:SetHealth(ply:GetMaxHealth())
+        ply:SetArmor(math.max(0, ply:GetArmor()))
+    end
+    local TH = TarkovHealth
+    if TH then
+        if TH.Sync then pcall(TH.Sync, ply) end
+        if TH.SetSurvival then pcall(TH.SetSurvival, ply, 100, 100) end
+    end
+    if E.TM and E.TM.CaptureHealthState and prof then pcall(E.TM.CaptureHealthState, ply, prof) end
+    if E.SyncPlayer then pcall(E.SyncPlayer, ply) end
+    if E.SaveProfile then pcall(E.SaveProfile, ply) end
+end
+
+concommand.Add("zdf_health_reset", function(ply, _, args)
+    local target = string.lower(args and args[1] or "")
+    local list = {}
+    if target == "all" then
+        for _, p in ipairs(player.GetAll()) do list[#list + 1] = p end
+    elseif target == "" then
+        list = { ply }
+    else
+        for _, p in ipairs(player.GetAll()) do
+            if string.find(string.lower(p:Nick()), target, 1, true) or p:SteamID64() == target then
+                list[#list + 1] = p
+            end
+        end
+    end
+    if #list == 0 then
+        if IsValid(ply) then E.Notify(ply, "Кого лечить-то? zdf_health_reset all | ник | steamid64", "err") end
+        return
+    end
+    for _, p in ipairs(list) do
+        if IsValid(p) then E.ResetHealth(p) end
+    end
+    local msg = "Здоровье восстановлено: " .. #list .. " игр."
+    if IsValid(ply) then E.Notify(ply, msg, "ok") else print("[ZDF] " .. msg) end
+end)
+
 function E.WipeAllProfiles()
     ensureDirs()
+    -- КООП: обнуляем и общий схрон
+    if file.Exists("zdf_raid/shared_stash.json", "DATA") then
+        file.Delete("zdf_raid/shared_stash.json")
+    end
+    if E.Coop and E.Coop.ResetStash then E.Coop.ResetStash() end
     for _, fn in ipairs(file.Find(PLY_DIR .. "/*.json", "DATA") or {}) do
         file.Delete(PLY_DIR .. "/" .. fn)
     end
@@ -122,6 +211,9 @@ function E.WipeAllProfiles()
         if IsValid(p) then
             local prof = G.MakeStarterProfile()
             E.Profiles[p] = prof
+            -- ПОЛНЫЙ сброс: здоровье по всем частям, кровотечения, переломы,
+            -- еда/вода и стамина. Без этого Tarkov Health оставался с прошлого раза.
+            E.ResetHealth(p, prof)
             p:SetNWInt("ZDF_Cash", prof.cash)
             if E.SyncWeapons then E.SyncWeapons(p) end
             if E.SyncArmor then E.SyncArmor(p) end

@@ -18,6 +18,17 @@ E.ClientState = E.ClientState or {
     inBunker = E.IsBunkerMap(), deathMode = 2, container = nil,
 }
 
+-- inBunker раньше выставлялся ОДИН раз при загрузке Lua и не обновлялся: стартовал
+-- в бункере — и в рейде считалось, что ты в хабе (отсюда схроновое в рейде и
+-- заглушенный HUD пака). Держим признак живым: истина — NW-флаг игрока.
+hook.Add("Think", "ZDF_Ext_RefreshInBunker", function()
+    local st = E.ClientState
+    if not st then return end
+    local ply = LocalPlayer()
+    local v = (IsValid(ply) and ply:GetNWBool("ZDF_InHub", false)) and true or false
+    if st.inBunker ~= v then st.inBunker = v end
+end)
+
 E.Toasts = E.Toasts or {}
 E.MagPackState = E.MagPackState or { active = false }
 
@@ -43,6 +54,114 @@ net.Receive("ZDF_Ext_Notify", function()
     if #E.Toasts > 5 then table.remove(E.Toasts, 1) end
     chat.AddText(isErr and Color(255, 110, 95) or Color(200, 174, 120), "[Вылазка] ", color_white, msg)
 end)
+
+-- ═══ Предупреждение о низком здоровье (HUB-V5.9.6) ═══
+-- После смерти в рейде HP принудительно падает к 35% и НЕ восстанавливается, поэтому игрок
+-- выходит почти трупом, ловит ваншот от зомби и думает, что у него полный HP.
+-- Порог предупреждения: меньше 60% от максимума.
+E.LOW_HP_WARN = 0.60
+
+-- Возвращает hp, maxHp, frac (0..1) или nil, если предупреждать не о чем
+function E.LowHpWarnInfo()
+    local ply = LocalPlayer()
+    if not IsValid(ply) or not ply:Alive() then return nil end
+    local hp = math.max(0, ply:Health())
+    local maxHp = math.max(1, ply:GetMaxHealth())
+    local frac = hp / maxHp
+    if frac >= (E.LOW_HP_WARN or 0.60) then return nil end
+    return hp, maxHp, frac
+end
+
+-- Модалка «последнее предупреждение» с двумя кнопками: выходить всё равно / отмена.
+-- onContinue вызывается ТОЛЬКО если игрок реально нажал «ВСЁ РАВНО ВЫХОДИТЬ».
+function E.LowHpConfirm(onContinue)
+    local hp, maxHp, frac = E.LowHpWarnInfo()
+    if not hp then if onContinue then onContinue() end return end
+    if IsValid(E._LowHpModal) then E._LowHpModal:Remove(); E._LowHpModal = nil end
+
+    local scrW, scrH = ScrW(), ScrH()
+    local w = math.min(620, scrW - 80)
+    local h = 268
+    local f = vgui.Create("EditablePanel")
+    f:SetSize(w, h)
+    f:SetPos(math.floor((scrW - w) * 0.5), math.floor((scrH - h) * 0.5))
+    f:MakePopup()
+    f:SetKeyboardInputEnabled(true)
+    E._LowHpModal = f
+
+    local pct = math.Round(frac * 100)
+    local btnH = 44
+    local btnY = h - btnH - 18
+
+    local function close()
+        if IsValid(f) then f:Remove() end
+        if E._LowHpModal == f then E._LowHpModal = nil end
+    end
+
+    f.Paint = function(s, sw, sh)
+        local pulse = 0.55 + 0.45 * math.abs(math.sin(RealTime() * 3.0))
+        surface.SetDrawColor(10, 11, 9, 248)
+        surface.DrawRect(0, 0, sw, sh)
+        surface.SetDrawColor(198, 72, 60, 245)
+        surface.DrawRect(0, 0, sw, 3)
+        surface.SetDrawColor(120, 62, 54, 235)
+        surface.DrawOutlinedRect(0, 0, sw, sh, 1)
+        -- иконка-полоса здоровья
+        local bx, by, bw, bh = 22, 66, sw - 44, 16
+        surface.SetDrawColor(26, 29, 24, 255)
+        surface.DrawRect(bx, by, bw, bh)
+        surface.SetDrawColor(198, 72, 60, math.Round(215 + 40 * pulse))
+        surface.DrawRect(bx, by, math.floor(bw * math.Clamp(frac, 0, 1)), bh)
+        surface.SetDrawColor(70, 74, 64, 220)
+        surface.DrawOutlinedRect(bx, by, bw, bh, 1)
+        draw.SimpleText("НИЗКОЕ ЗДОРОВЬЕ", "ZDF_Ext_Big", 22, 34, Color(255, 138, 126), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(string.format("%d / %d  (%d%%)", math.Round(hp), math.Round(maxHp), pct),
+            "ZDF_Ext_Big", sw - 22, 34, Color(255, 196, 120), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("Ты выходишь почти трупом: одна тычка зомби может стать последней.", "ZDF_Ext_Tiny", 22, 96, Color(226, 224, 214), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("Подлечись в бункере (аптечка/бинт/инъектор) или выходи осознанно.", "ZDF_Ext_Tiny", 22, 112, Color(160, 164, 150), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+
+    local go = vgui.Create("DButton", f)
+    go:SetSize(math.floor((w - 44 - 14) * 0.5), btnH)
+    go:SetPos(22, btnY)
+    go:SetText("")
+    go.Paint = function(s, bw, bh)
+        local hov = s:IsHovered()
+        surface.SetDrawColor(hov and Color(148, 52, 44, 245) or Color(96, 36, 32, 235))
+        surface.DrawRect(0, 0, bw, bh)
+        surface.SetDrawColor(198, 72, 60, 235)
+        surface.DrawOutlinedRect(0, 0, bw, bh, 1)
+        draw.SimpleText("ВСЁ РАВНО ВЫХОДИТЬ", "ZDF_Ext_Tiny", bw * 0.5, bh * 0.5, Color(255, 226, 222), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+    go.DoClick = function()
+        close()
+        surface.PlaySound("ui/buttonclick.wav")
+        if onContinue then onContinue() end
+    end
+
+    local stay = vgui.Create("DButton", f)
+    stay:SetSize(math.floor((w - 44 - 14) * 0.5), btnH)
+    stay:SetPos(22 + math.floor((w - 44 - 14) * 0.5) + 14, btnY)
+    stay:SetText("")
+    stay.Paint = function(s, bw, bh)
+        local hov = s:IsHovered()
+        surface.SetDrawColor(hov and Color(52, 58, 46, 245) or Color(28, 32, 26, 235))
+        surface.DrawRect(0, 0, bw, bh)
+        surface.SetDrawColor(200, 174, 120, 230)
+        surface.DrawOutlinedRect(0, 0, bw, bh, 1)
+        draw.SimpleText("ОТМЕНА — СНАЧАЛА ПОДЛЕЧИТЬСЯ", "ZDF_Ext_Tiny", bw * 0.5, bh * 0.5, Color(232, 208, 154), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+    stay.DoClick = function()
+        close()
+        surface.PlaySound("ui/buttonclickrelease.wav")
+    end
+
+    -- ESC / клик мимо = отмена (безопасный вариант по умолчанию)
+    f.OnRemove = function() if E._LowHpModal == f then E._LowHpModal = nil end end
+    f.OnKeyCodePressed = function(s, key)
+        if key == KEY_ESCAPE then close() end
+    end
+end
 
 local function weightColor(zone)
     if zone == "over" then return Color(255, 85, 85) end
@@ -200,22 +319,26 @@ hook.Add("PlayerBindPress", "ZDF_Ext_OverrideSlots", function(ply, bind, pressed
                 local now = CurTime()
                 local isRel = (aw.GetReloading and aw:GetReloading())
                     or (aw.GetReloadFinishTime and (aw:GetReloadFinishTime() or 0) > now)
-                if isRel or now < (E._reloadSentCooldown or 0) then
-                    return true
-                end
-                if (now - (E._lastReloadTap or 0)) <= 0.22 then
-                    -- Двойной R+R: быстрая перезарядка со сбросом старого магазина на землю (связано с анимацией!)
+                -- R+R проверяем ПЕРВЫМ и без кулдауна: раньше второе нажатие часто
+                -- попадало в _reloadSentCooldown и молча съедалось ("не регает").
+                if (now - (E._lastReloadTap or 0)) <= 0.38 then
+                    -- Двойной R+R: экстренная перезарядка со сбросом старого магазина на землю
                     timer.Remove("ZDF_Ext_PendingReload")
                     E._lastReloadTap = 0
                     E._reloadSentCooldown = now + 0.35
                     net.Start("ZDF_Ext_MagReload")
                         net.WriteBool(true)
                     net.SendToServer()
-                else
+                    return true
+                end
+                if isRel or now < (E._reloadSentCooldown or 0) then
+                    return true
+                end
+                do
                     -- Одиночный R: тактическая перезарядка, старый магазин убираем в разгрузку/карманы/рюкзак
                     E._lastReloadTap = now
                     local reqCls = cls
-                    timer.Create("ZDF_Ext_PendingReload", 0.23, 1, function()
+                    timer.Create("ZDF_Ext_PendingReload", 0.30, 1, function()
                         E._lastReloadTap = 0
                         local lp = LocalPlayer()
                         if not IsValid(lp) or not lp:Alive() then return end
@@ -440,7 +563,9 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
     -- 2. Левый нижний блок: компактный режим при активном TarkovHealth (без дублирования HP/Еда/Вода!)
     -- Если TarkovHealth не смонтирован — рисуем полный оригинальный блок HP / Броня / Стамина / Вес / Еда / Вода / Деньги.
     local thOn = E.TM and E.TM.HasHealth and E.TM.HasHealth() or false
-    local bx, by, bw, bh = 18, thOn and (sh - 114) or (sh - 152), 248, thOn and 96 or 134
+    -- Tarkov Movement рисует свою полосу стамины в этом же углу — поднимаем свой блок
+    local hudLift = (E.ExtPack and E.ExtPack.HasMove and E.ExtPack.HasMove()) and 128 or 0
+    local bx, by, bw, bh = 18, (thOn and (sh - 114) or (sh - 152)) - hudLift, 248, thOn and 96 or 134
     surface.SetDrawColor(12, 14, 12, 234)
     surface.DrawRect(bx, by, bw, bh)
     surface.SetDrawColor(66, 72, 60, 225)
@@ -470,6 +595,21 @@ hook.Add("HUDPaint", "ZDF_Ext_HUD", function()
         surface.DrawOutlinedRect(bx + 10, y, bw - 20, 14, 1)
         draw.SimpleTextOutlined(label, "ZDF_Ext_Tiny", bx + 16, y + 7, Color(242, 240, 232), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 230))
     end
+    -- Пульсирующая плашка над блоком, когда HP ниже 50% (видно и с TarkovHealth, и без него)
+    if (hp / maxHp) < 0.50 then
+        local pulse = 0.55 + 0.45 * math.abs(math.sin(RealTime() * 3.4))
+        local wy, wh2 = by - 38, 30
+        surface.SetDrawColor(10, 12, 10, 234)
+        surface.DrawRect(bx, wy, bw, wh2)
+        surface.SetDrawColor(196, 62, 54, math.Round(245 * pulse))
+        surface.DrawRect(bx, wy, 4, wh2)
+        surface.DrawOutlinedRect(bx, wy, bw, wh2, 1)
+        draw.SimpleTextOutlined(string.format("! HP %d / %d  (%d%%)", math.Round(hp), math.Round(maxHp), math.Round(hp / maxHp * 100)),
+            "ZDF_Ext_Tiny", bx + 12, wy + wh2 * 0.5, Color(255, 178, 170, math.Round(235 + 20 * pulse)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 235))
+        draw.SimpleTextOutlined("ПОДЛЕЧИСЬ", "ZDF_Ext_Tiny", bx + bw - 10, wy + wh2 * 0.5,
+            Color(255, 140, 128, math.Round(200 + 55 * pulse)), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 235))
+    end
+
     if thOn then
         bar(by + 10, arm / maxArm, Color(78, 138, 188), string.format("БРОНЯ  %d / %d", arm, maxArm))
         bar(by + 28, stam / maxStam, Color(110, 178, 122), stamLabel)
@@ -1241,6 +1381,39 @@ hook.Add("DrawOverlay", "ZDF_Ext_OverlayUI", function()
             local alpha = math.Clamp((entry.expire - now) / 1.2, 0, 1)
             drawChatSegments(entry.segs, 22, yBase - row * rowH, maxW, alpha)
             row = row + 1
+        end
+    end
+
+    -- 4. Минималистичный индикатор особого/ядовитого зомби при наведении прицела
+    if not isOpaqueOverlayOpen() and IsValid(ply) and ply:Alive() and not GetGlobalBool("ZDF_InBunkerMap", false) then
+        local tr = ply:GetEyeTrace()
+        local target = tr and tr.Entity
+        if IsValid(target) and (target:IsNPC() or target:IsNextBot()) and target:Health() > 0 then
+            if tr.HitPos:DistToSqr(ply:GetShootPos()) <= 950 * 950 then
+                local specId = target:GetNWString("ZDF_SpecZ", "")
+                local cls = string.lower(target:GetClass() or "")
+                local label = target:GetNWString("ZDF_SpecZLabel", "")
+                local accent = nil
+                if specId == "armored" then accent = Color(185, 200, 214)
+                elseif specId == "runner" then accent = Color(165, 205, 240)
+                elseif specId == "toxic" then accent = Color(145, 224, 108)
+                elseif specId == "screamer" then accent = Color(196, 152, 232)
+                elseif specId == "pyro" then accent = Color(235, 148, 86)
+                elseif cls == "npc_poisonzombie" then label = "ЯДОВИТЫЙ"; accent = Color(152, 208, 118)
+                elseif cls == "npc_antlionguard" then label = "СТРАЖ"; accent = Color(235, 178, 92)
+                end
+                if label ~= "" and accent then
+                    local maxH = math.max(1, target:GetMaxHealth() > 0 and target:GetMaxHealth() or target:GetNWInt("ZDF_SpecZMaxHP", 100))
+                    local frac = math.Clamp(target:Health() / maxH, 0, 1)
+                    local bw, bh = 164, 5
+                    local bx, by = math.floor(sw * 0.5 - bw * 0.5), math.floor(sh * 0.5 + 34)
+                    draw.SimpleTextOutlined(label, "ZDF_Ext_Small", sw * 0.5, by - 11, accent, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 220))
+                    surface.SetDrawColor(10, 12, 10, 200)
+                    surface.DrawRect(bx - 1, by - 1, bw + 2, bh + 2)
+                    surface.SetDrawColor(accent.r, accent.g, accent.b, 230)
+                    surface.DrawRect(bx, by, math.floor(bw * frac), bh)
+                end
+            end
         end
     end
 end)

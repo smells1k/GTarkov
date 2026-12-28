@@ -48,13 +48,85 @@ local function makeNetPayload(ply)
     local cont = E.OpenContainers[ply]
     local contData = nil
     if cont and IsValid(cont.ent) and ply:GetPos():DistToSqr(cont.ent:GetPos()) <= 200 * 200 then
-        contData = { title = cont.title or "КОНТЕЙНЕР", grid = cont.grid }
+        local sState = E.EnsureContainerSearch and E.EnsureContainerSearch(ply, cont.ent, cont.grid) or nil
+        local maskedGrid = cont.grid
+        local searchInfo = nil
+        if sState and cont.grid and sState.scanning then
+            -- Фаза «НЕ ОБЫСКАНО»: слоты не раскрыты вообще (как первое открытие в EFT)
+            local now = CurTime()
+            maskedGrid = {
+                w = cont.grid.w,
+                h = cont.grid.h,
+                items = {},
+                layoutId = cont.grid.layoutId,
+            }
+            local sDur = (((sState.scanStartAt or 0) > 0) and (sState.scanEndAt or 0) > (sState.scanStartAt or 0))
+                and (sState.scanEndAt - sState.scanStartAt) or 0
+            searchInfo = {
+                done = false,
+                scanning = true,
+                found = 0,
+                total = 0,
+                activeUid = "",
+                elapsed = ((sState.scanStartAt or 0) > 0) and math.Clamp(now - sState.scanStartAt, 0, sDur) or 0,
+                dur = sDur,
+            }
+        elseif sState and cont.grid then
+            local shownItems = {}
+            local totalN, foundN = 0, 0
+            local now = CurTime()
+            for _, it in ipairs(cont.grid.items or {}) do
+                totalN = totalN + 1
+                if sState.done or (sState.revealed and sState.revealed[it.uid]) then
+                    foundN = foundN + 1
+                    shownItems[#shownItems + 1] = it
+                else
+                    local iw, ih = G.GetDims(it)
+                    local isAct = (sState.activeUid == it.uid)
+                    shownItems[#shownItems + 1] = {
+                        uid = it.uid,
+                        x = it.x or 1,
+                        y = it.y or 1,
+                        w = iw,
+                        h = ih,
+                        p = it.p or 1,
+                        hidden = true,
+                        searching = isAct,
+                    }
+                end
+            end
+            maskedGrid = {
+                w = cont.grid.w,
+                h = cont.grid.h,
+                items = shownItems,
+                layoutId = cont.grid.layoutId,
+            }
+            local dur = (sState.endAt and sState.startAt and sState.endAt > sState.startAt) and (sState.endAt - sState.startAt) or 0
+            local elapsed = ((sState.startAt or 0) > 0) and math.Clamp(now - sState.startAt, 0, dur) or 0
+            searchInfo = {
+                done = sState.done and true or false,
+                scanning = false,
+                found = foundN,
+                total = totalN,
+                activeUid = sState.activeUid or "",
+                elapsed = elapsed,
+                dur = dur,
+            }
+        end
+        contData = { title = cont.title or "КОНТЕЙНЕР", grid = maskedGrid, search = searchInfo }
     else
         E.OpenContainers[ply] = nil
     end
     if prof then prof._zdfInHub = E.IsSafeHub(ply) end
+    -- КООП: клиенту показываем общий схрон вместо личного (сам профиль не меняем)
+    local profOut = prof
+    if prof and E.StashGrid and E.Coop and E.Coop.SharedStashEnabled and E.Coop.SharedStashEnabled() then
+        profOut = {}
+        for k, v in pairs(prof) do profOut[k] = v end
+        profOut.stash = E.StashGrid(ply) or prof.stash
+    end
     return {
-        prof        = prof,
+        prof        = profOut,
         weight      = w,
         wSoft       = wSoft,
         wMax        = wMax,
@@ -326,10 +398,34 @@ hook.Add("EntityTakeDamage", "ZDF_Ext_ArmorProtect", function(ply, dmginfo)
     local att = dmginfo:GetAttacker()
     local aCls = IsValid(att) and string.lower(att:GetClass() or "") or ""
     local isHeadcrab = string.find(aCls, "headcrab", 1, true) ~= nil
-    local isMeleeZombie = dmginfo:IsDamageType(DMG_SLASH) or dmginfo:IsDamageType(DMG_CLUB)
+    local isFastHeadcrab = string.find(aCls, "headcrab_fast", 1, true) ~= nil
+    local isPoisonHeadcrab = string.find(aCls, "headcrab_black", 1, true) ~= nil or string.find(aCls, "headcrab_poison", 1, true)
+
+    -- Баланс урона обычного и быстрого хедкраба:
+    -- раньше они попадали под 4.4× масштаб зомби + принудительный удар в голову (ваншот с прыжка!).
+    -- Теперь: без 4.4× множителя, жёсткий честный кап и анти-спам 0.85 сек.
+    if isHeadcrab and not isPoisonHeadcrab then
+        local now = CurTime()
+        if now < (ply._zdfHeadcrabCD or 0) then
+            return true
+        end
+        ply._zdfHeadcrabCD = now + 0.85
+        local maxHp = math.max(1, ply:GetMaxHealth() or 100)
+        local cap
+        if isFastHeadcrab then
+            cap = (maxHp > 150) and 10 or 5
+        else
+            cap = (maxHp > 150) and 14 or 7
+        end
+        if dmginfo:GetDamage() > cap then
+            dmginfo:SetDamage(cap)
+        end
+    end
+
+    local isMeleeZombie = (not isHeadcrab) and (dmginfo:IsDamageType(DMG_SLASH) or dmginfo:IsDamageType(DMG_CLUB)
         or (IsValid(att) and (att:IsNPC() or att:IsNextBot())
             and not dmginfo:IsBulletDamage() and not dmginfo:IsExplosionDamage()
-            and not dmginfo:IsDamageType(DMG_CRUSH) and not dmginfo:IsDamageType(DMG_BLAST))
+            and not dmginfo:IsDamageType(DMG_CRUSH) and not dmginfo:IsDamageType(DMG_BLAST)))
 
     -- При включённом tarkov_health_real_hp=1 (MaxHP=440) TarkovHealth не масштабирует SpreadOver-урон NPC (scale=1.0 вместо 4.4),
     -- из-за чего зомби бьют по 10/440 HP (2.3%) даже без брони! Выравниваем масштаб для ближних атак зомби/NPC.
@@ -342,6 +438,24 @@ hook.Add("EntityTakeDamage", "ZDF_Ext_ArmorProtect", function(ply, dmginfo)
         end
     end
 
+    -- Анти-спам ближних атак: гончая (npc_fastzombie) успевала всадить 3–5 когтей за секунду,
+    -- и КАЖДЫЙ удар приходил в полную силу. Теперь повторные удары одного NPC в пределах 0.45с гасятся.
+    if isMeleeZombie and IsValid(att) then
+        local nowT = CurTime()
+        local cdT = ply._zdfMeleeHitCD
+        if not cdT then cdT = {} ply._zdfMeleeHitCD = cdT end
+        for k, t in pairs(cdT) do if nowT - t > 4 then cdT[k] = nil end end
+        local idx = att:EntIndex()
+        local last = cdT[idx]
+        if last and (nowT - last) < 0.45 then
+            dmginfo:ScaleDamage(0.40)
+        end
+        -- Быстрые зомби/гончие бьют чаще остальных — режем силу каждого когтя
+        if string.find(aCls, "fastzombie", 1, true) then
+            dmginfo:ScaleDamage(0.80)
+        end
+        cdT[idx] = nowT
+    end
     -- Дебафф Геркулеса (M.U.L.E.): повышенный входящий урон (+15%), работает даже без надетой брони!
     if ply._zdfHerculesDmgMul and ply._zdfHerculesDmgMul > 1 and CurTime() < (ply._zdfHerculesUntil or 0) then
         dmginfo:ScaleDamage(ply._zdfHerculesDmgMul)
@@ -365,7 +479,10 @@ hook.Add("EntityTakeDamage", "ZDF_Ext_ArmorProtect", function(ply, dmginfo)
         end
     end)
 
-    local isHead = (not isMeleeZombie and ply:LastHitGroup() == HITGROUP_HEAD) or isHeadcrab
+    -- ВАЖНО: раньше зомби-милишник НИКОГДА не попадал в «головную» ветку (isHead считался только
+    -- для хедкрабов и пуль), поэтому коготь в лицо игнорировал шлем/забрало и сносил 35 HP головы ваншотом.
+    local hitGroup = (ply.LastHitGroup and ply:LastHitGroup()) or HITGROUP_GENERIC
+    local isHead = isHeadcrab or (hitGroup == HITGROUP_HEAD)
 
     if isHead then
         if helmIt or faceIt then
@@ -392,6 +509,11 @@ hook.Add("EntityTakeDamage", "ZDF_Ext_ArmorProtect", function(ply, dmginfo)
                         if isHeadcrab then
                             reduce = math.Clamp((st.meleeReduce or 0.20) * cond, 0.08, 0.55)
                             wear = math.max(1.2, (st.meleeWear or 2.60) * math.Clamp(wearDmg / 12, 0.7, 2.5))
+                        elseif isMeleeZombie then
+                            -- Когти/зубы по голове: шлем и забрало реально держат удар зомби
+                            -- (класс 6 + забрало ≈ 70% среза, класс 3 ≈ 45%)
+                            reduce = math.Clamp(((st.meleeReduce or 0.20) + 0.18) * cond, 0.10, 0.78)
+                            wear = math.max(1.0, (st.meleeWear or 2.60) * math.Clamp(wearDmg / 10, 0.8, 3.0))
                         else
                             baseProt = math.max(baseProt, st.bulletReduce * 0.72)
                             reduce = math.Clamp(baseProt * cond, 0.10, 0.85)
@@ -444,6 +566,61 @@ hook.Add("EntityTakeDamage", "ZDF_Ext_ArmorProtect", function(ply, dmginfo)
     end
 end)
 
+-- Диагностика смерти: запоминаем, ЧТО и КУДА ударило (пишется в консоль и в окно KIA)
+hook.Add("PostEntityTakeDamage", "ZDF_Ext_LastHitRecap", function(ply, dmg, taken)
+    if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() then return end
+    local att = dmg:GetAttacker()
+    local inf = dmg:GetInflictor()
+    local cls = "world"
+    if IsValid(att) then cls = att:GetClass() or "npc"
+    elseif IsValid(inf) then cls = inf:GetClass() or "world" end
+    ply._zdfLastHit = {
+        cls = cls,
+        spec = (IsValid(att) and att._zdfSpec) or "",
+        hg = (ply.LastHitGroup and ply:LastHitGroup()) or HITGROUP_GENERIC,
+        dmg = math.Round((tonumber(taken) or 0) * 10) / 10,
+        t = CurTime(),
+    }
+end)
+
+local HITGROUP_LABEL = {
+    [HITGROUP_HEAD] = "ГОЛОВА", [HITGROUP_CHEST] = "ГРУДЬ", [HITGROUP_STOMACH] = "ЖИВОТ",
+    [HITGROUP_LEFTARM] = "ЛЕВАЯ РУКА", [HITGROUP_RIGHTARM] = "ПРАВАЯ РУКА",
+    [HITGROUP_LEFTLEG] = "ЛЕВАЯ НОГА", [HITGROUP_RIGHTLEG] = "ПРАВАЯ НОГА",
+}
+
+-- Расшифровка убийцы для окна KIA и консоли
+function E.GetLastHitLabel(ply)
+    if not IsValid(ply) then return "" end
+    local h = ply._zdfLastHit
+    if not istable(h) then return "" end
+    -- устаревшие данные (старая смерть/другой рейд) не показываем
+    if (CurTime() - (tonumber(h.t) or 0)) > 30 then return "" end
+    local cls = string.lower(tostring(h.cls or ""))
+    local nm = ({
+        npc_fastzombie = "ГОНЧАЯ", npc_zombie = "ЗАРАЖЁННЫЙ", npc_zombine = "ЗОМБИН",
+        npc_poisonzombie = "ЯДОВИТЫЙ", npc_antlionguard = "СТРАЖ",
+        npc_headcrab = "ХЕДКРАБ", npc_headcrab_fast = "БЫСТРЫЙ ХЕДКРАБ", npc_headcrab_black = "ЯДОВИТЫЙ ХЕДКРАБ",
+    })[cls]
+    if h.spec and h.spec ~= "" and E.SpecialZombies and E.SpecialZombies.ARCHETYPES then
+        local cfg = E.SpecialZombies.ARCHETYPES[h.spec]
+        if cfg and cfg.label then nm = cfg.label end
+    end
+    if not nm then
+        if string.find(cls, "player", 1, true) then nm = "ИГРОК" else nm = string.upper(cls) end
+    end
+    local zone = HITGROUP_LABEL[h.hg] or ""
+    return zone ~= "" and (nm .. " • " .. zone) or nm
+end
+
+hook.Add("PlayerDeath", "ZDF_Ext_DeathRecapLog", function(ply)
+    if not IsValid(ply) then return end
+    local label = E.GetLastHitLabel(ply)
+    if label == "" then return end
+    local h = ply._zdfLastHit
+    ply:PrintMessage(HUD_PRINTCONSOLE, string.format("[GTarkov] Смерть: %s | урон последнего удара: %.1f | за 30с до смерти смотри ниже", label, tonumber(h.dmg) or 0))
+end)
+
 hook.Add("PostEntityTakeDamage", "ZDF_Ext_ArmorDurSync", function(ply, dmg, taken)
     if not IsValid(ply) or not ply:IsPlayer() then return end
     if ply._zdfRestoreArmor then
@@ -457,6 +634,8 @@ function E.GetGridFor(ply, name)
     if not prof then return nil end
     if name == "stash" then
         if not E.IsSafeHub(ply) then return nil end
+        -- КООП: при включённом общем схроне все игроки работают с одной сеткой
+        if E.StashGrid then return E.StashGrid(ply) end
         return prof.stash
     elseif name == "container" then
         local cont = E.OpenContainers[ply]
@@ -468,14 +647,250 @@ function E.GetGridFor(ply, name)
     return G.GetContainer(prof, name)
 end
 
+-- ============================================================
+-- Пошаговый тарковский обыск контейнеров и трупов/сумок
+-- (первый раз нужно обыскать, при повторном открытии — уже раскрыто!)
+-- ============================================================
+-- Обыск как в EFT, ДВЕ фазы (поправлено по замечаниям пользователя):
+--   Фаза 1 «НЕ ОБЫСКАНО»: слоты не показаны вообще (штриховка всего контейнера),
+--          0.9-2.0 с. Именно так выглядит первое открытие неноского контейнера.
+--   Фаза 2 «засекреченные предметы»: вещи показываются своими габаритами (штриховка + «?»),
+--          но ЧТО это — неизвестно. Дальше обыск идёт ПО ОДНОМУ предмету (0.6-1.4 с каждый),
+--          и после каждого открывается настоящая иконка.
+local function calcScanDur(grid)
+    if not istable(grid) or not istable(grid.items) then return 1.0 end
+    local cells = 0
+    for _, it in ipairs(grid.items) do
+        if it and it.uid then
+            local iw, ih = G.GetDims(it)
+            cells = cells + math.max(1, (iw or 1) * (ih or 1))
+        end
+    end
+    return math.Clamp(0.85 + 0.05 * cells, 0.9, 2.0)
+end
+
+local function calcItemSearchDur(it)
+    local d = it and E.GetDef(it.id) or nil
+    local iw, ih = G.GetDims(it)
+    local area = math.max(1, (iw or 1) * (ih or 1))
+    local tier = d and (d.tier or 1) or 1
+    local dur = 0.62 + math.min(0.42, (area - 1) * 0.11) + ((tier >= 3) and 0.20 or 0) + math.Rand(0.0, 0.14)
+    return math.Clamp(dur, 0.6, 1.4)
+end
+
+local function pickNextUnrevealed(sState, grid)
+    if not sState or not grid or not grid.items then return nil end
+    local alive = {}
+    for _, it in ipairs(grid.items) do
+        if it and it.uid then alive[it.uid] = it end
+    end
+    for _, uid in ipairs(sState.order or {}) do
+        if alive[uid] and not sState.revealed[uid] then
+            return alive[uid]
+        end
+    end
+    -- Если в контейнер доложили новые предметы позже
+    for _, it in ipairs(grid.items) do
+        if it and it.uid and not sState.revealed[it.uid] then
+            sState.order[#sState.order + 1] = it.uid
+            return it
+        end
+    end
+    return nil
+end
+
+-- КООП: обыск контейнера можно сделать общим на всех (zdf_coop_shared_search)
+function E.SearchOwnerId(ply)
+    local cv = E.CV and E.CV.coopSharedSearch
+    if cv and cv:GetBool() then return "coop" end
+    return (IsValid(ply) and (ply:SteamID64() or tostring(ply:UserID()))) or "coop"
+end
+
+function E.EnsureContainerSearch(ply, ent, grid, resetActiveTimer)
+    if not IsValid(ply) or not IsValid(ent) or not grid then return nil end
+    local sid = E.SearchOwnerId(ply)
+    ent._zdfSearchedBy = ent._zdfSearchedBy or {}
+    local st = ent._zdfSearchedBy[sid]
+    if not st then
+        local order = {}
+        for _, it in ipairs(grid.items or {}) do
+            if it and it.uid then order[#order + 1] = it.uid end
+        end
+        -- Лёгкое перемешивание порядка обыска (выглядит живее и естественнее)
+        for i = #order, 2, -1 do
+            local j = math.random(i)
+            order[i], order[j] = order[j], order[i]
+        end
+        local skip = (ent._zdfSkipSearchFor == sid) or (#order == 0)
+        local nowT = CurTime()
+        st = {
+            revealed = {},
+            order = order,
+            activeUid = nil,
+            scanning = not skip,
+            scanStartAt = skip and 0 or nowT,
+            scanEndAt = skip and 0 or (nowT + calcScanDur(grid)),
+            startAt = 0,
+            endAt = 0,
+            done = skip,
+        }
+        if skip then
+            for _, uid in ipairs(order) do st.revealed[uid] = true end
+        end
+        ent._zdfSearchedBy[sid] = st
+    else
+        -- Если предмет забрали раньше или добавили новый — актуализируем done
+        local nxt = pickNextUnrevealed(st, grid)
+        if not nxt then
+            st.done = true
+            st.activeUid = nil
+            st.startAt = 0
+            st.endAt = 0
+        elseif st.done then
+            -- Повторно открыли уже обысканный контейнер — новые добавленные предметы тоже сразу видны
+            st.revealed[nxt.uid] = true
+        end
+    end
+    if not st.done then
+        -- Повторное открытие окна обыск НЕ сбрасывает: фаза скана продолжается,
+        -- очередь предметов тоже. Таймер ставим только если его ещё нет.
+        local nowT = CurTime()
+        if st.scanning then
+            if (st.scanEndAt or 0) <= (st.scanStartAt or 0) then
+                st.scanStartAt = nowT
+                st.scanEndAt = nowT + calcScanDur(grid)
+            end
+        elseif (st.endAt or 0) <= (st.startAt or 0) then
+            local nxt = pickNextUnrevealed(st, grid)
+            if nxt then
+                st.activeUid = nxt.uid
+                st.startAt = nowT
+                st.endAt = nowT + calcItemSearchDur(nxt)
+            end
+        end
+    end
+    return st
+end
+
+function E.IsContainerItemRevealed(ply, ent, uid)
+    if not IsValid(ply) or not IsValid(ent) or not uid then return false end
+    local sid = E.SearchOwnerId(ply)
+    local st = ent._zdfSearchedBy and ent._zdfSearchedBy[sid] or nil
+    if not st then return false end
+    return st.done == true or (st.revealed and st.revealed[uid] == true) or false
+end
+
+function E.CanTakeFromContainer(ply, fromName, uid)
+    if fromName ~= "container" then return true end
+    local cont = E.OpenContainers[ply]
+    if not cont or not IsValid(cont.ent) then return false end
+    if E.IsContainerItemRevealed(ply, cont.ent, uid) then return true end
+    E.Notify(ply, "Сначала дождитесь окончания обыска контейнера!", "err")
+    return false
+end
+
+timer.Create("ZDF_Ext_ContainerSearchTick", 0.1, 0, function()
+    local now = CurTime()
+    for ply, cont in pairs(E.OpenContainers) do
+        if not IsValid(ply) or not ply:Alive() or not cont or not IsValid(cont.ent) or not cont.grid then
+            if IsValid(ply) then E.OpenContainers[ply] = nil end
+        elseif ply:GetPos():DistToSqr(cont.ent:GetPos()) > 200 * 200 then
+            E.OpenContainers[ply] = nil
+        else
+            local sid = E.SearchOwnerId(ply)
+            local st = cont.ent._zdfSearchedBy and cont.ent._zdfSearchedBy[sid]
+            if st and not st.done then
+                if st.scanning then
+                    -- ФАЗА 1: скан контейнера, слоты ещё не показаны
+                    if now >= (st.scanEndAt or 0) then
+                        st.scanning = false
+                        local nxt = pickNextUnrevealed(st, cont.grid)
+                        if nxt then
+                            st.activeUid = nxt.uid
+                            st.startAt = now
+                            st.endAt = now + calcItemSearchDur(nxt)
+                        else
+                            st.done = true
+                        end
+                        ply:EmitSound("physics/cardboard/cardboard_box_impact_soft" .. math.random(1, 3) .. ".wav", 52, 100, 0.30)
+                        E.SyncPlayer(ply)
+                    end
+                elseif not st.activeUid then
+                    local nxt = pickNextUnrevealed(st, cont.grid)
+                    if nxt then
+                        st.activeUid = nxt.uid
+                        st.startAt = now
+                        st.endAt = now + calcItemSearchDur(nxt)
+                        E.SyncPlayer(ply)
+                    else
+                        st.done = true
+                        E.SyncPlayer(ply)
+                    end
+                elseif now >= (st.endAt or 0) then
+                    -- ФАЗА 2: очередной предмет обыскан — открываем настоящую иконку
+                    local foundUid = st.activeUid
+                    st.revealed[foundUid] = true
+                    local foundIt = G.FindItem(cont.grid, foundUid)
+                    local foundDef = foundIt and E.GetDef(foundIt.id) or nil
+                    local tier = foundDef and (foundDef.tier or 1) or 1
+                    ply:EmitSound("physics/cardboard/cardboard_box_impact_soft" .. math.random(1, 3) .. ".wav", 52, (tier >= 3) and 118 or 100, 0.35)
+                    if tier >= 3 and E.PlayUISound then
+                        E.PlayUISound("ui_click", ply)
+                    end
+                    local nxt = pickNextUnrevealed(st, cont.grid)
+                    if nxt then
+                        st.activeUid = nxt.uid
+                        st.startAt = now
+                        st.endAt = now + calcItemSearchDur(nxt)
+                    else
+                        st.activeUid = nil
+                        st.startAt = 0
+                        st.endAt = 0
+                        st.done = true
+                        ply:EmitSound("items/ammocrate_close.wav", 52, 112, 0.28)
+                    end
+                    E.SyncPlayer(ply)
+                end
+            end
+        end
+    end
+end)
+
 function E.OpenContainer(ply, ent, title, grid)
     if not IsValid(ply) or not IsValid(ent) or not grid then return end
     E.OpenContainers[ply] = { ent = ent, title = title or "ЛУТ", grid = grid }
+    local st = E.EnsureContainerSearch(ply, ent, grid, true)
+    if st and not st.done then
+        ply:EmitSound("physics/cardboard/cardboard_box_impact_soft2.wav", 56, 94, 0.45)
+    end
     E.SyncPlayer(ply)
     net.Start("ZDF_Ext_OpenInv")
         net.WriteBool(true)
     net.Send(ply)
 end
+
+-- Одна строка состояния обыска (для проверки без спама в консоли)
+concommand.Add("zdf_search_state", function(ply)
+    if not IsValid(ply) then return end
+    local cont = E.OpenContainers[ply]
+    if not cont or not IsValid(cont.ent) or not cont.grid then
+        print("[ZDF] поиск: контейнер не открыт")
+        return
+    end
+    local sid = ply:SteamID64() or tostring(ply:UserID())
+    local st = cont.ent._zdfSearchedBy and cont.ent._zdfSearchedBy[sid]
+    if not st then
+        print("[ZDF] поиск: состояния нет (контейнер не обыскивался)")
+        return
+    end
+    local n, rev = 0, 0
+    for _, it in ipairs(cont.grid.items or {}) do
+        n = n + 1
+        if st.done or (st.revealed and st.revealed[it.uid]) then rev = rev + 1 end
+    end
+    print(string.format("[ZDF] поиск: скан=%s готово=%s открыто %d/%d активный=%s",
+        tostring(st.scanning and true or false), tostring(st.done and true or false), rev, n, tostring(st.activeUid)))
+end)
 
 function E.ComputeSafeDrop(ply, speed)
     if not IsValid(ply) then return Vector(0, 0, 0), vector_origin end
@@ -579,7 +994,8 @@ function E.TryAddItemToPlayer(ply, item, preferSlot)
         end
     end
     if E.IsSafeHub(ply) then
-        local ok = G.AddItem(prof.stash, item)
+        local sg = (E.StashGrid and E.StashGrid(ply)) or prof.stash
+        local ok = sg and G.AddItem(sg, item)
         if ok then E.SyncPlayer(ply); return true, "stash" end
     end
     return false, "no_space"
@@ -838,6 +1254,8 @@ local function syncContainerChanged(ply, contName)
     if contName ~= "container" then return end
     local cont = E.OpenContainers[ply]
     if not cont or not IsValid(cont.ent) then return end
+    -- КООП: у всех, кто держит этот же контейнер открытым, обновляем окно сразу
+    if E.SyncContainerViewers then E.SyncContainerViewers(cont.ent) end
     if cont.ent.OnExtContainerChanged then cont.ent:OnExtContainerChanged(cont.grid) end
     if cont.grid and #cont.grid.items == 0 then
         if cont.ent.OnExtContainerEmpty then cont.ent:OnExtContainerEmpty() end
@@ -987,6 +1405,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         local fg = E.GetGridFor(ply, fromName)
         local tg = E.GetGridFor(ply, toName)
         if not fg or not tg then E.SyncPlayer(ply); return end
+        if not E.CanTakeFromContainer(ply, fromName, uid) then E.SyncPlayer(ply); return end
         local it = G.FindItem(fg, uid)
         if not it then E.SyncPlayer(ply); return end
         local w, h = G.GetDims(it, rot)
@@ -1183,6 +1602,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         local slotInfo = E.SLOT_BY_ID[slotId]
         local fg = E.GetGridFor(ply, fromName)
         if not slotInfo or not fg then return end
+        if not E.CanTakeFromContainer(ply, fromName, uid) then E.SyncPlayer(ply); return end
         local it = G.FindItem(fg, uid)
         if not it then return end
         local d = E.GetDef(it.id)
@@ -1374,6 +1794,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         local uid        = net.ReadString()
         local targetPart = net.ReadString()
         local reqAmt     = net.ReadUInt(16)
+        if not E.CanTakeFromContainer(ply, fromName, uid) then E.SyncPlayer(ply); return end
         if useItem(ply, fromName, uid, targetPart, reqAmt) then
             syncContainerChanged(ply, fromName)
             if E.IsSafeHub(ply) then E.SaveProfile(ply) end
@@ -1405,6 +1826,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         else
             local fg = E.GetGridFor(ply, fromName)
             if not fg then return end
+            if not E.CanTakeFromContainer(ply, fromName, uid) then E.SyncPlayer(ply); return end
             local chk = G.FindItem(fg, uid)
             if not chk then return end
             local cd = E.GetDef(chk.id)
@@ -1426,6 +1848,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         local reqAmt   = net.ReadUInt(10)
         local fg = E.GetGridFor(ply, fromName)
         if not fg then return end
+        if not E.CanTakeFromContainer(ply, fromName, uid) then E.SyncPlayer(ply); return end
         local it = G.FindItem(fg, uid)
         if not it then return end
         local d = E.GetDef(it.id)
@@ -1468,32 +1891,43 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
         local cont = E.OpenContainers[ply]
         if not cont or not IsValid(cont.ent) or not cont.grid then return end
         local moved = 0
+        local hiddenLeft = 0
         for i = #cont.grid.items, 1, -1 do
             local it = cont.grid.items[i]
-            local wSoft, wMax = getPlayerWeightLimits(ply)
-            local wi = G.WeightInfo(G.CalcProfileWeight(prof), wSoft, wMax)
-            if not wi.pickup then E.Notify(ply, "Критический перегруз!", "err"); break end
-            local ok = false
-            local d = E.GetDef(it.id)
-            if d and d.slot and d.slot ~= "none" and d.slot ~= "primary" and E.SLOT_BY_ID and E.SLOT_BY_ID[d.slot] and not prof.equip[d.slot] then
-                prof.equip[d.slot] = it; ok = true
-                if d.slot == "armor" or d.slot == "helmet" or d.slot == "facecover" or d.slot == "headset" or d.slot == "nvg" or d.slot == "eyewear" or d.slot == "armband" then E.SyncArmor(ply)
-                elseif d.slot == "rig" or d.slot == "backpack" or d.slot == "pouch" then G.SyncContainerSizes(prof)
-                else E.SyncWeapons(ply) end
-            end
-            if not ok then
-                for _, gn in ipairs({ "pockets", "rig", "backpack" }) do
-                    local g = G.GetContainer(prof, gn)
-                    if g and g.w > 0 and G.AddItem(g, it) then ok = true; break end
+            if not E.IsContainerItemRevealed(ply, cont.ent, it.uid) then
+                hiddenLeft = hiddenLeft + 1
+            else
+                local wSoft, wMax = getPlayerWeightLimits(ply)
+                local wi = G.WeightInfo(G.CalcProfileWeight(prof), wSoft, wMax)
+                if not wi.pickup then E.Notify(ply, "Критический перегруз!", "err"); break end
+                local ok = false
+                local d = E.GetDef(it.id)
+                if d and d.slot and d.slot ~= "none" and d.slot ~= "primary" and E.SLOT_BY_ID and E.SLOT_BY_ID[d.slot] and not prof.equip[d.slot] then
+                    prof.equip[d.slot] = it; ok = true
+                    if d.slot == "armor" or d.slot == "helmet" or d.slot == "facecover" or d.slot == "headset" or d.slot == "nvg" or d.slot == "eyewear" or d.slot == "armband" then E.SyncArmor(ply)
+                    elseif d.slot == "rig" or d.slot == "backpack" or d.slot == "pouch" then G.SyncContainerSizes(prof)
+                    else E.SyncWeapons(ply) end
                 end
-            end
-            if ok then
-                table.remove(cont.grid.items, i)
-                moved = moved + 1
+                if not ok then
+                    for _, gn in ipairs({ "pockets", "rig", "backpack" }) do
+                        local g = G.GetContainer(prof, gn)
+                        if g and g.w > 0 and G.AddItem(g, it) then ok = true; break end
+                    end
+                end
+                if ok then
+                    table.remove(cont.grid.items, i)
+                    moved = moved + 1
+                end
             end
         end
         syncContainerChanged(ply, "container")
-        if moved > 0 then E.Notify(ply, "Подобрано предметов: " .. moved) else E.Notify(ply, "Нет места или перегруз!", "err") end
+        if moved > 0 then
+            E.Notify(ply, "Подобрано предметов: " .. moved .. ((hiddenLeft > 0) and (" (ещё не обыскано: " .. hiddenLeft .. ")") or ""))
+        elseif hiddenLeft > 0 then
+            E.Notify(ply, "Контейнер ещё обыскивается — дождитесь обнаружения предметов!", "err")
+        else
+            E.Notify(ply, "Нет места или перегруз!", "err")
+        end
         E.SyncPlayer(ply)
 
     elseif act == "quickmove" then
@@ -1606,6 +2040,7 @@ net.Receive("ZDF_Ext_Action", function(_, ply)
 
         local fg = E.GetGridFor(ply, fromName)
         if not fg then return end
+        if not E.CanTakeFromContainer(ply, fromName, uid) then E.SyncPlayer(ply); return end
         local it = G.FindItem(fg, uid)
         if not it then return end
         local d = E.GetDef(it.id)
@@ -1835,6 +2270,12 @@ timer.Create("ZDF_Ext_StaminaHunger", 0.5, 0, function()
                             E.Notify(ply, "Обезвоживание! Выпейте воду или сок из инвентаря [I].", "err")
                         end
                     end
+                end
+                -- Если стоит Tarkov Movement — его стамина главная (у неё инерция, прыжки,
+                -- усталость рук). Свою не симулируем, иначе две полосы расходятся.
+                if E.ExtPack and E.ExtPack.HasMove and E.ExtPack.HasMove() and not inSafe then
+                    local tmStam = ply:GetNW2Float("tm_stam", -1)
+                    if tmStam and tmStam >= 0 then prof.stamina = math.Clamp(tmStam, 0, maxStam) end
                 end
                 ply:SetNWFloat("ZDF_StaminaMax", maxStam)
                 ply:SetNWFloat("ZDF_Stamina", prof.stamina or 100)

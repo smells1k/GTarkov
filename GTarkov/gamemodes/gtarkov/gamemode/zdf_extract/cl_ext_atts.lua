@@ -401,6 +401,47 @@ local function collectOwnedAtts(slot)
     return out
 end
 
+-- Все модули, которые В ПРИНЦИПЕ вставляются в слот (даже если их нет в инвентаре).
+-- Нужно, чтобы в мод-меню было видно, ЧТО искать у торговца/на барахолке, а не только «нет обвесов».
+local compatPoolCache = {}
+local function collectCompatiblePool(slot, btype, limit)
+    if not slot then return {} end
+    local key = tostring(btype) .. "|" .. tostring(slot.path) .. "|" .. tostring(slot.catStr or "")
+    local cached = compatPoolCache[key]
+    if cached then return cached end
+    local out = {}
+    if btype == "arc9" and ARC9 and istable(ARC9.Attachments) then
+        for aid, raw in pairs(ARC9.Attachments) do
+            if not A.IsIgnoredAtt("arc9", aid, raw) then
+                local itemId = A.MakeItemId("arc9", aid)
+                if A.IsAttCompatibleWithSlot(slot, itemId) then
+                    local d = E.GetDef(itemId)
+                    if d then out[#out + 1] = { id = itemId, def = d } end
+                end
+            end
+        end
+    elseif btype == "mw" and istable(MW_ATTS) then
+        for aid, raw in pairs(MW_ATTS) do
+            if not A.IsIgnoredAtt("mw", aid, raw) then
+                local itemId = A.MakeItemId("mw", aid)
+                if A.IsAttCompatibleWithSlot(slot, itemId) then
+                    local d = E.GetDef(itemId)
+                    if d then out[#out + 1] = { id = itemId, def = d } end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        local pa, pb = (a.def.price or 0), (b.def.price or 0)
+        if pa == pb then return tostring(a.id) < tostring(b.id) end
+        return pa < pb
+    end)
+    local lim = limit or 60
+    while #out > lim do table.remove(out) end
+    compatPoolCache[key] = out
+    return out
+end
+
 local function drawAttIcon(parent, x, y, w, h, def)
     local mat = def and E.GetIconMaterial and E.GetIconMaterial(def) or nil
     if mat then
@@ -472,11 +513,23 @@ function E.RefreshModMenuIfOpen()
         surface.DrawRect(14, 58, w - 28, 1)
     end
 
-    local previewH = 220
+    local previewH = 196
     local wepMat = E.GetIconMaterial and E.GetIconMaterial(wdef) or nil
-    if wdef.model and wdef.model ~= "" and (not file or not file.Exists or file.Exists(wdef.model, "GAME")) then
+    local useLivePreview = (E.DrawItemVisual ~= nil and E.LiveIcons and E.LiveIcons.GetLiveBase and E.LiveIcons.GetLiveBase(wepIt.id, wdef) ~= nil)
+    if useLivePreview then
+        local pv = vgui.Create("DPanel", leftPnl)
+        pv:SetPos(8, 66); pv:SetSize(leftW - 16, previewH)
+        pv.Paint = function(s, w, h)
+            draw.RoundedBox(4, 0, 0, w, h, Color(14, 15, 18, 220))
+            surface.SetDrawColor(C.line)
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            if E.ProcessIconBakeQueue then E.ProcessIconBakeQueue(1) end
+            E.DrawItemVisual(s, wepIt.id, wdef, 10, 10, w - 20, h - 20, false, 255, nil, wepIt, false)
+            draw.SimpleText("3D-СБОРКА + МАГАЗИН", "ZDF_Ext_Tiny", 8, 6, C.dim)
+        end
+    elseif wdef.model and wdef.model ~= "" and (not file or not file.Exists or file.Exists(wdef.model, "GAME")) then
         local mp = vgui.Create("DModelPanel", leftPnl)
-        mp:SetPos(8, 68); mp:SetSize(leftW - 16, previewH)
+        mp:SetPos(8, 66); mp:SetSize(leftW - 16, previewH)
         mp:SetModel(wdef.model)
         mp.LayoutEntity = function(_, ent)
             if IsValid(ent) then ent:SetAngles(Angle(0, RealTime() * 14 % 360, 0)) end
@@ -493,14 +546,68 @@ function E.RefreshModMenuIfOpen()
         end
     elseif wepMat then
         local im = vgui.Create("DImage", leftPnl)
-        im:SetPos(14, 78); im:SetSize(leftW - 28, previewH - 20)
+        im:SetPos(14, 76); im:SetSize(leftW - 28, previewH - 20)
         im:SetMaterial(wepMat)
         if im.SetKeepAspect then im:SetKeepAspect(true) end
     end
 
-    local infoY = 68 + previewH + 14
+    -- Карточка вставленного магазина с его реальной 3D-моделью
+    local magCardY = 66 + previewH + 8
+    local magCardH = 74
+    local curMagDef = nil
+    if wepIt.magRemoved ~= true then
+        if wepIt.magItemId and E.GetDef then
+            curMagDef = E.GetDef(wepIt.magItemId)
+        elseif E.GetMagDef then
+            curMagDef = E.GetMagDef(cls)
+        end
+    end
+    local curMagCap = (curMagDef and curMagDef.magCap) or wdef.clipSize or 30
+    local curMagAmmo = math.Clamp(math.floor(tonumber(wepIt.clipAmmo) or 0), 0, curMagCap + 1)
+    local magCard = vgui.Create("DPanel", leftPnl)
+    magCard:SetPos(12, magCardY); magCard:SetSize(leftW - 24, magCardH)
+    magCard.Paint = function(_, w, h)
+        draw.RoundedBox(4, 0, 0, w, h, C.card)
+        surface.SetDrawColor(wepIt.magRemoved == true and Color(150, 70, 50) or C.line)
+        surface.DrawOutlinedRect(0, 0, w, h, 1)
+        local tx = 72
+        draw.SimpleText("МАГАЗИН", "ZDF_Ext_Tiny", tx, 8, C.gold)
+        if wepIt.magRemoved == true then
+            draw.SimpleText("Не вставлен", "ZDF_Ext_Small", tx, 24, Color(220, 120, 90))
+            draw.SimpleText("Вставьте в инвентаре / R", "ZDF_Ext_Tiny", tx, 44, C.dim)
+        elseif curMagDef then
+            draw.SimpleText(fitText(curMagDef.name or "Магазин", "ZDF_Ext_Small", w - tx - 8), "ZDF_Ext_Small", tx, 24, C.pale)
+            local lbl = string.format("%d / %d патр. • %s", curMagAmmo, curMagCap, tostring(curMagDef.realCal or wdef.realCal or ""))
+            draw.SimpleText(fitText(lbl, "ZDF_Ext_Tiny", w - tx - 8), "ZDF_Ext_Tiny", tx, 44, C.muted)
+            draw.SimpleText("Смена: перетащите в инвентаре", "ZDF_Ext_Tiny", tx, 57, C.dim)
+        else
+            draw.SimpleText("Штатный", "ZDF_Ext_Small", tx, 24, C.pale)
+            draw.SimpleText(string.format("%d / %d патр.", curMagAmmo, curMagCap), "ZDF_Ext_Tiny", tx, 44, C.muted)
+        end
+    end
+    if wepIt.magRemoved ~= true and curMagDef and curMagDef.model and curMagDef.model ~= ""
+        and (not file or not file.Exists or file.Exists(curMagDef.model, "GAME")) then
+        local mmp = vgui.Create("DModelPanel", magCard)
+        mmp:SetPos(4, 4); mmp:SetSize(62, magCardH - 8)
+        mmp:SetModel(curMagDef.model)
+        mmp.LayoutEntity = function(_, ent)
+            if IsValid(ent) then ent:SetAngles(Angle(0, RealTime() * 28 % 360, 0)) end
+        end
+        local ent = mmp:GetEntity()
+        if IsValid(ent) then
+            local lo, hi = ent:GetModelBounds()
+            local sz = hi - lo
+            local ctr = (lo + hi) * 0.5
+            local d = math.max(sz.x, sz.y, sz.z, 6) * 2.15
+            mmp:SetLookAt(ctr)
+            mmp:SetCamPos(ctr + Vector(d * 0.78, d * 0.62, d * 0.25))
+            mmp:SetFOV(36)
+        end
+    end
+
+    local infoY = magCardY + magCardH + 8
     local infoPnl = vgui.Create("DPanel", leftPnl)
-    infoPnl:SetPos(12, infoY); infoPnl:SetSize(leftW - 24, bh - infoY - 62)
+    infoPnl:SetPos(12, infoY); infoPnl:SetSize(leftW - 24, bh - infoY - 56)
     infoPnl.Paint = function(_, w, h)
         draw.RoundedBox(4, 0, 0, w, h, C.card)
         surface.SetDrawColor(C.line)
@@ -633,14 +740,50 @@ function E.RefreshModMenuIfOpen()
 
     if not selSlot then return end
     if #owned == 0 then
-        local empty = vgui.Create("DPanel", attScroll)
-        empty:Dock(TOP); empty:SetTall(110)
-        empty.Paint = function(_, w, h)
+        -- Нет в инвентаре/схроне — показываем, ЧТО вообще подходит в этот слот и что из этого
+        -- есть у торговца прямо сейчас. Раньше тут был просто тупик «нет обвесов».
+        local pool = collectCompatiblePool(selSlot, btype, 12)
+        local traderOffers = {}
+        if istable(E.TraderData) and istable(E.TraderData.items) then
+            for _, off in ipairs(E.TraderData.items) do
+                if istable(off) and off.cat == "attachment" then traderOffers[off.id] = off end
+            end
+        end
+        local atTrader = 0
+        for _, e in ipairs(pool) do if traderOffers[e.id] then atTrader = atTrader + 1 end end
+
+        local head = vgui.Create("DPanel", attScroll)
+        head:Dock(TOP); head:SetTall(74)
+        head.Paint = function(_, w, h)
             draw.RoundedBox(4, 0, 0, w, h, C.card)
             surface.SetDrawColor(C.line)
             surface.DrawOutlinedRect(0, 0, w, h, 1)
-            draw.SimpleText("Нет подходящих обвесов в инвентаре" .. (E.ClientState.inBunker and " и схроне." or "."), "ZDF_Ext_Small", w / 2, h / 2 - 12, C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            draw.SimpleText("Купите модуль у торговца («Обвесы») или найдите в рейде.", "ZDF_Ext_Tiny", w / 2, h / 2 + 12, C.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText("В инвентаре" .. (E.ClientState.inBunker and "/схроне" or "") .. " пусто", "ZDF_Ext_Small", w / 2, 18, C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            local sub = (#pool > 0)
+                and string.format("Подходят %d модулей, у торговца сейчас: %d", #pool, atTrader)
+                or "В эту категорию вообще нет модулей в сборке ARC9/MW"
+            draw.SimpleText(fitText(sub, "ZDF_Ext_Tiny", w - 20), "ZDF_Ext_Tiny", w / 2, 40, C.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText("Что искать — ниже (иконка = превью, установить нельзя)", "ZDF_Ext_Tiny", w / 2, 58, C.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+
+        for _, e in ipairs(pool) do
+            local ad = e.def
+            local off = traderOffers[e.id]
+            local card = vgui.Create("DPanel", attScroll)
+            card:Dock(TOP); card:DockMargin(0, 0, 0, 6); card:SetTall(58)
+            card.Paint = function(_, w, h)
+                draw.RoundedBox(4, 0, 0, w, h, C.card)
+                surface.SetDrawColor(off and Color(226, 184, 96, 170) or C.line)
+                surface.DrawOutlinedRect(0, 0, w, h, 1)
+                draw.SimpleText(fitText(ad.name, "ZDF_Ext_Small", w - 76 - 8), "ZDF_Ext_Small", 62, 16, C.pale)
+                local sub = string.format("%s  •  %.2f кг  •  %s", ad.attKindLbl or "Модуль", ad.weight or 0.2, E.FormatMoney(ad.price or 0))
+                draw.SimpleText(fitText(sub, "ZDF_Ext_Tiny", w - 76 - 8), "ZDF_Ext_Tiny", 62, 36, C.muted)
+                if off then
+                    draw.RoundedBox(3, w - 74, 6, 66, 15, Color(52, 44, 18))
+                    draw.SimpleText("У ТОРГ.", "ZDF_Ext_Tiny", w - 41, 14, Color(226, 184, 96), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                end
+            end
+            drawAttIcon(card, 8, 7, 46, 44, ad)
         end
         return
     end
@@ -738,6 +881,7 @@ local function clIsSkippedArcSlot(sl)
         or string.find(cl, "_mag", 1, true)
         or string.find(cl, "mag_", 1, true)
         or string.find(cl, "ammo", 1, true)
+        or (string.find(cl, "extra", 1, true) and not string.find(cl, "extract", 1, true))
 end
 
 local function clCatOverlapArc(a, b)
@@ -856,6 +1000,7 @@ local function applyAttsOnClient(wep, btype, itemAtts, attHash)
     if btype == "arc9" and isClientWepReloading(wep) then return end
     local wantMagAtt = (wep.GetNW2String and wep:GetNW2String("ZDF_MagAttId", "")) or ""
     if btype == "arc9" and istable(wep.Attachments) then
+        local wantMagCap = (wep.GetNW2Int and wep:GetNW2Int("ZDF_MagCap", 0)) or 0
         patchArc9Entity(wep)
         local ok, err = pcall(function()
             -- Берём ЧИСТОЕ заводское дерево из weapons.Get(cls), чтобы не наследовать обвесы/60-ку из песочницы!
@@ -879,10 +1024,17 @@ local function applyAttsOnClient(wep, btype, itemAtts, attHash)
                         if isHidden then
                             target = defCand or slDef
                         elseif isSkipped then
-                            -- Если вставлен реальный расширенный/барабанный магазин из инвентаря — ставим его;
-                            -- иначе сбрасываем магазины/камуфляж/чармы/стикеры на ЗАВОДСКОЙ стандарт (убираем 60-ки и моды из песочницы!)
+                            -- Если вставлен реальный расширенный/барабанный магазин из инвентаря — ставим его (с кросс-подбором по ёмкости);
+                            -- иначе сбрасываем магазины/камуфляж/чармы/стикеры на ЗАВОДСКОЙ стандарт
                             if wantMagAtt ~= "" and E.SlotAcceptsMagAtt and E.SlotAcceptsMagAtt(sl, wantMagAtt) then
                                 target = wantMagAtt
+                            elseif wantMagCap >= 5 and E.FindMagAttForSlotAndCap and (function()
+                                local cl = string.lower(istable(sl.Category) and table.concat(sl.Category, ",") or tostring(sl.Category or ""))
+                                return (string.find(cl, "_mag", 1, true) or string.find(cl, "mag_", 1, true) or cl == "mag" or string.find(cl, "stanag", 1, true) or string.find(cl, "glockmag", 1, true))
+                                    and not (string.find(cl, "ammo", 1, true) or string.find(cl, "magwell", 1, true) or string.find(cl, "magcatch", 1, true) or string.find(cl, "magrelease", 1, true))
+                            end)() then
+                                local fbAtt = E.FindMagAttForSlotAndCap(sl, wantMagCap, wantMagCap == 33 and "bigstick" or "")
+                                target = fbAtt or ((defNode ~= nil) and (defCand or slDef) or slDef)
                             elseif defNode ~= nil then
                                 target = defCand or slDef
                             else
@@ -1145,19 +1297,102 @@ do
 
     function LI.GetMode() return cvLiveIcons and cvLiveIcons:GetInt() or 1 end
 
+
     function LI.HasCustomState(item)
         if not istable(item) then return false end
         if item.magRemoved == true then return true end
-        if getMagAttId(item) then return true end
+        if item.magItemId and E.GetDef then
+            local md = E.GetDef(item.magItemId)
+            if md and md.isSpecialMag == true then return true end
+        end
         if istable(item.atts) then
             for _ in pairs(item.atts) do return true end
         end
         return false
     end
 
+    -- ═══ MW-пистолеты: 3D-иконки ОТКЛЮЧЕНЫ ═══
+    -- Сборка mg_base для пистолетов отдаёт заваленный ракурс, поэтому для них показываем
+    -- штатную иконку предмета, а не живое 3D. Вернуть обратно: zdf_ti_mw_pistols 1
+    local cvMwPistolIcons = CreateConVar("zdf_ti_mw_pistols", "0", FCVAR_ARCHIVE,
+        "Живые 3D-иконки для пистолетов MW Base (0 = выкл, 1 = вкл)")
+
+    -- ═══ MW: 3D-иконки ОТКЛЮЧЕНЫ ПОЛНОСТЬЮ (HUB-V5.9.5) ═══
+    -- Причина: у world-моделей mg_base НЕТ костей дула/приклада (tag_reflex / tag_mag_attach
+    -- есть, muzB и rearB = nil), ось ствола строится по габаритам меша, и часть стволов
+    -- сборка кладёт ВЕРТИКАЛЬНО - в широкой ячейке получается узкая полоска вместо оружия.
+    -- Стабилизировать ракурс не удалось (попытки V5.8.2-V5.9.4 откачены), поэтому для ВСЕХ
+    -- стволов MW показывается 2D-иконка предмета. Вернуть 3D: zdf_ti_mw_icons 1
+    local cvMwNo3D = CreateConVar("zdf_ti_mw_icons", "0", FCVAR_ARCHIVE,
+        "Живые 3D-иконки для ВСЕГО оружия MW Base (0 = 2D-иконки, 1 = 3D)")
+    local mwPistolClsCache = {}
+
+    -- База оружия = MW? Проверяем ОБЯЗАТЕЛЬНО, иначе под «MW-пистолеты» попадали
+    -- CS:S/HL2/M9K пистолеты (Dual Elites, USP .45 и т.п.) и у них пропадала 3D-иконка.
+    local function isMwBaseClass(cls)
+        if not isstring(cls) or cls == "" then return false end
+        if string.sub(string.lower(cls), 1, 3) == "mg_" then return true end
+        if A and A.GetWeaponBaseType then
+            local ok, bt = pcall(A.GetWeaponBaseType, cls)
+            if ok and bt == "mw" then return true end
+        end
+        return false
+    end
+
+    function LI.IsMwPistol(cls, def, sw)
+        if not cvMwPistolIcons or cvMwPistolIcons:GetBool() then return false end
+        if not isMwBaseClass(cls) then return false end
+        local lc = isstring(cls) and string.lower(cls) or ""
+        if lc ~= "" then
+            local hit = mwPistolClsCache[lc]
+            if hit ~= nil then return hit end
+        end
+        local res = false
+        if istable(def) and (def.tierKey == "pistol" or def.slot == "pistol") then
+            res = true
+        else
+            local cat = string.lower(tostring(sw and sw.Category or ""))
+            local base = string.lower(tostring(sw and sw.Base or ""))
+            if string.find(cat, "pistol", 1, true) or string.find(cat, "handgun", 1, true)
+                or string.find(base, "pistol", 1, true) or string.find(base, "handgun", 1, true) then
+                res = true
+            end
+        end
+        if lc ~= "" then mwPistolClsCache[lc] = res end
+        return res
+    end
+
+    -- «Показывать MW без 3D»: либо выключено глобально, либо это пистолет MW
+    function LI.IsMwNo3D(cls, def, sw)
+        if not isMwBaseClass(cls) then return false end
+        if cvMwNo3D and not cvMwNo3D:GetBool() then
+            if isstring(cls) then mwPistolClsCache[string.lower(cls)] = true end
+            return true
+        end
+        return LI.IsMwPistol(cls, def, sw)
+    end
+
     local liveBaseCache = {}
     local liveBaseCacheMode, liveBaseCacheMw = -1, -1
     local keyCache = setmetatable({}, { __mode = "k" })
+
+    -- Смена zdf_ti_mw_pistols сразу пересобирает кэш «живая иконка или нет» и сбрасывает запечённые RT
+    cvars.RemoveChangeCallback("zdf_ti_mw_pistols", "zdf_mw_pistol_refresh")
+    cvars.AddChangeCallback("zdf_ti_mw_pistols", function(_, _, new)
+        for k in pairs(liveBaseCache) do liveBaseCache[k] = nil end
+        for k in pairs(mwPistolClsCache) do mwPistolClsCache[k] = nil end
+        if LocalPlayer and IsValid(LocalPlayer()) then pcall(function() LocalPlayer():ConCommand("zdf_rebuild_icons") end) end
+        E.Dbg("[ZDF] MW-пистолеты: 3D-иконки " .. ((tostring(new) == "1") and "ВКЛ" or "ВЫКЛ") .. ", инвентарь перерисуется.")
+    end, "zdf_mw_pistol_refresh")
+
+    -- Смена zdf_ti_mw_icons: сброс кэша и запечённых RT, чтобы 2D/3D переключились сразу
+    cvars.RemoveChangeCallback("zdf_ti_mw_icons", "zdf_mw_icons_refresh")
+    cvars.AddChangeCallback("zdf_ti_mw_icons", function(_, _, new)
+        for k in pairs(liveBaseCache) do liveBaseCache[k] = nil end
+        for k in pairs(mwPistolClsCache) do mwPistolClsCache[k] = nil end
+        if LocalPlayer and IsValid(LocalPlayer()) then pcall(function() LocalPlayer():ConCommand("zdf_rebuild_icons") end) end
+        E.Dbg("[ZDF] MW: 3D-иконки " .. ((tostring(new) == "1") and "ВКЛ" or "ВЫКЛ (2D-иконки)") .. ", инвентарь перерисуется.")
+    end, "zdf_mw_icons_refresh")
 
     function LI.GetLiveBase(itemId, def)
         local mode = cvLiveIcons and cvLiveIcons:GetInt() or 1
@@ -1179,9 +1414,13 @@ do
         if btype == "arc9" and ARC9 and istable(ARC9.Attachments) then
             local sw = (weapons and weapons.GetStored and weapons.GetStored(cls)) or (weapons and weapons.Get and weapons.Get(cls)) or nil
             if sw and istable(sw.Attachments) then res = "arc9" end
-        elseif btype == "mw" and mwMode > 0 and istable(MW_ATTS) then
+        elseif btype == "mw" and mwMode > 0 and istable(MW_ATTS)
+            and (not cvMwNo3D or cvMwNo3D:GetBool()) then
             local sw = (weapons and weapons.GetStored and weapons.GetStored(cls)) or (weapons and weapons.Get and weapons.Get(cls)) or nil
-            if sw and istable(sw.Customization) and #sw.Customization > 0 then res = "mw" end
+            if sw and istable(sw.Customization) and #sw.Customization > 0
+                and not LI.IsMwPistol(cls, def, sw) then
+                res = "mw"
+            end
         end
         liveBaseCache[ck] = res
         return res or nil
@@ -1213,9 +1452,9 @@ do
             end
             table.sort(parts)
         end
-        local magTag = (istable(item) and item.magRemoved == true) and "X" or (getMagAttId(item) or "D")
+        local magTag = (istable(item) and item.magRemoved == true) and "X" or (tostring(getMagAttId(item) or "D") .. ":" .. tostring(istable(item) and (tonumber(item.magCap) or 0) or 0))
         local btype = def and LI.GetLiveBase(itemId, def) or "arc9"
-        local pfx = (btype == "mw") and "LIVEMW4|" or "LIVE48|"
+        local pfx = (btype == "mw") and "LIVEMW5|" or "LIVE49|"
         local key = pfx .. tostring(itemId) .. "|M:" .. magTag .. "|A:" .. table.concat(parts, ";") .. (isRot and "|R" or "|N")
         if istable(item) then
             keyCache[item] = { key = key, rot = isRot and true or false, id = itemId, mag = item.magItemId, rem = item.magRemoved, attsRef = item.atts, t = now }
@@ -1255,12 +1494,24 @@ do
         if string.find(cl, "charm", 1, true) then return true end
         if string.find(cl, "sticker", 1, true) then return true end
         if string.find(cl, "cosmetic", 1, true) then return true end
+        if string.find(cl, "extra", 1, true) and not string.find(cl, "extract", 1, true) then return true end
         return false
     end
 
     local function isMagSlot(catStr)
         local cl = string.lower(tostring(catStr or ""))
-        return (string.find(cl, "_mag", 1, true) ~= nil) or (string.find(cl, "mag_", 1, true) ~= nil) or (cl == "mag")
+        if string.find(cl, "magwell", 1, true) or string.find(cl, "magcatch", 1, true)
+            or string.find(cl, "magrelease", 1, true) or string.find(cl, "magpouch", 1, true)
+            or string.find(cl, "maglock", 1, true) or string.find(cl, "magbutton", 1, true) then
+            return false
+        end
+        return (string.find(cl, "_mag", 1, true) ~= nil)
+            or (string.find(cl, "mag_", 1, true) ~= nil)
+            or (cl == "mag")
+            or (string.find(cl, "stanag", 1, true) ~= nil)
+            or (string.find(cl, "akmag", 1, true) ~= nil)
+            or (string.find(cl, "pmag", 1, true) ~= nil)
+            or (string.find(cl, "glockmag", 1, true) ~= nil)
     end
 
     local function getAttTblSafe(attId)
@@ -1373,6 +1624,20 @@ do
         local itemAtts = (istable(item) and istable(item.atts)) and item.atts or {}
         local magRemoved = (istable(item) and item.magRemoved == true) or false
         local magAttOverride = getMagAttId(item)
+        local magItemDef = (istable(item) and item.magItemId and E.GetDef) and E.GetDef(item.magItemId) or nil
+        local magCapOverride = math.floor(tonumber((magItemDef and magItemDef.magCap) or (istable(item) and item.magCap)) or 0)
+        local magHintOverride = (magItemDef and isstring(magItemDef.name) and string.find(string.lower(magItemDef.name), "big", 1, true)) and "bigstick" or ((magCapOverride == 33 or magCapOverride == 31) and "bigstick" or "")
+        local function resolveMagForSlot(sl, defId)
+            if magRemoved then return nil end
+            if magAttOverride and getAttTblSafe(magAttOverride) and (not sl.Category or clAttFitsArcSlot(magAttOverride, sl)) then
+                return magAttOverride
+            end
+            if magCapOverride >= 5 and E.FindMagAttForSlotAndCap then
+                local fb = E.FindMagAttForSlotAndCap(sl, magCapOverride, magHintOverride)
+                if fb and getAttTblSafe(fb) then return fb end
+            end
+            return defId
+        end
         -- Берём реальное заводское дерево вложенных обвесов оружия (sw.Attachments[i].SubAttachments)!
         -- В ARC9 EFT именно там лежат штатные ствол/цевьё/газблок MCX, пистолетная рукоятка/дульник/сошки РПД, целик АК-12!
         local defTree = clSnapshotArcTree(clGetFactoryArcTree(cls, sw.Attachments))
@@ -1411,10 +1676,8 @@ do
                         local defId = defCand
                             or ((isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil)
                         local inst
-                        if depth == 0 and isMagSlot(catStr) then
-                            if magRemoved then inst = nil
-                            elseif magAttOverride and getAttTblSafe(magAttOverride) then inst = magAttOverride
-                            else inst = defId end
+                        if isMagSlot(catStr) then
+                            inst = resolveMagForSlot(sl, defId)
                         else
                             local ov = A.GetAtt and A.GetAtt(itemAtts, path) or nil
                             if ov == false then inst = nil
@@ -1561,10 +1824,8 @@ do
                         local defId = defCand
                             or ((isstring(sl.Installed) and sl.Installed ~= "") and sl.Installed or nil)
                         local inst
-                        if depth == 0 and isMagSlot(catStr) then
-                            if magRemoved then inst = nil
-                            elseif magAttOverride and getAttTblSafe(magAttOverride) then inst = magAttOverride
-                            else inst = defId end
+                        if isMagSlot(catStr) then
+                            inst = resolveMagForSlot(sl, defId)
                         else
                             local ov = A.GetAtt and A.GetAtt(itemAtts, path) or nil
                             if ov == false then inst = nil
@@ -2664,5 +2925,92 @@ do
             end
         end
         print("===== END PROBE (found arc9 items=" .. #targetItems .. ") =====")
+    end)
+
+    -- Список спрайтов Tarkov Inventory (для «засекреченных» предметов и штриховки обыска)
+concommand.Add("zdf_ti_assets", function(_, _, args)
+    local full = (args and args[1] == "all") and true or false
+    local function dump(dir)
+        local files, dirs = file.Find(dir .. "*", "GAME")
+        files, dirs = files or {}, dirs or {}
+        print("[ZDF] " .. dir .. ": файлов " .. #files .. ", папок " .. #dirs)
+        for _, d in ipairs(dirs) do print("   [" .. d .. "]/") end
+        local shown = 0
+        for _, f in ipairs(files) do
+            local fl = string.lower(f)
+            local rel = full or fl:find("pat", 1, true) or fl:find("unk", 1, true)
+                or fl:find("secr", 1, true) or fl:find("strip", 1, true)
+                or fl:find("quest", 1, true) or fl:find("closed", 1, true)
+            if rel and (full or shown < 24) then
+                print("   " .. f)
+                shown = shown + 1
+            end
+        end
+        if not full and #files > shown then
+            print("   ... ещё " .. (#files - shown) .. " шт. (полностью: zdf_ti_assets all)")
+        end
+    end
+    dump("materials/tarkov_inventory/")
+    dump("materials/tarkov_inventory/inspect/")
+end)
+
+-- Диагностика магазинов MW: класс, ClipSize, все магазины из Customization с их ёмкостью
+concommand.Add("zdf_mw_mag_dump", function()
+    local ply = LocalPlayer()
+    local wep = IsValid(ply) and ply:GetActiveWeapon() or NULL
+    if not IsValid(wep) then print("[ZDF] Возьмите оружие MW в руки и повторите.") return end
+    local cls = wep:GetClass()
+    local sw = (weapons.GetStored and weapons.GetStored(cls)) or (weapons.Get and weapons.Get(cls)) or {}
+    local btype = "?"
+    if A and A.GetWeaponBaseType then local ok, bt = pcall(A.GetWeaponBaseType, cls); if ok then btype = tostring(bt) end end
+    local primClip = istable(sw.Primary) and sw.Primary.ClipSize or nil
+    print(string.format("[ZDF] %s | base=%s | WEP.ClipSize=%s | Primary.ClipSize=%s | MW_ATTS=%s",
+        cls, btype, tostring(sw.ClipSize), tostring(primClip), tostring(istable(MW_ATTS))))
+    local stockCap, stockAtt = nil, nil
+    if E.MwDefaultMagCap then stockCap, stockAtt = E.MwDefaultMagCap(sw) end
+    print(string.format("[ZDF] стоковый магазин: %s (ёмкость %s)", tostring(stockAtt or "?"), tostring(stockCap or "не определена")))
+    if istable(sw.Customization) then
+        for gi, grp in ipairs(sw.Customization) do
+            if istable(grp) then
+                local gn = tostring(grp.Name or grp.Category or ("group" .. gi))
+                local parts = {}
+                for k = 1, #grp do
+                    local ac = grp[k]
+                    if isstring(ac) then
+                        local cap = (E.MwAttMagCap and E.MwAttMagCap(istable(MW_ATTS) and MW_ATTS[ac] or nil, ac)) or nil
+                        parts[#parts + 1] = ac .. (cap and ("=" .. cap) or "")
+                    end
+                end
+                if #parts > 0 then print(string.format("[ZDF]  grp%d '%s': %s", gi, gn, table.concat(parts, ", "))) end
+            end
+        end
+    end
+end)
+
+concommand.Add("zdf_mag_debug", function()
+        local lp = LocalPlayer()
+        local w = IsValid(lp) and lp:GetActiveWeapon() or nil
+        print("===== ZDF MAG DEBUG =====")
+        if IsValid(w) then
+            print("ACTIVE WEP:", w:GetClass(), "NW2 ZDF_MagAttId=", tostring(w:GetNW2String("ZDF_MagAttId", "")), "ZDF_MagCap=", tostring(w:GetNW2Int("ZDF_MagCap", 0)), "clip=", w:Clip1(), "max=", w:GetMaxClip1())
+        end
+        local prof = E.GetLocalProfile and E.GetLocalProfile() or (E.ClientProfile or nil)
+        if prof and prof.equip then
+            for _, sn in ipairs({ "primary1", "primary2", "pistol" }) do
+                local it = prof.equip[sn]
+                if it then
+                    local md = it.magItemId and E.GetDef and E.GetDef(it.magItemId) or nil
+                    local cls = E.WeaponClassOf and E.WeaponClassOf(it.id) or "?"
+                    print(string.format("  [%s] wep=%s magItemId=%s magRemoved=%s magCap=%s | magDef.magAttId=%s magDef.model=%s",
+                        sn, tostring(cls), tostring(it.magItemId), tostring(it.magRemoved), tostring(it.magCap),
+                        tostring(md and md.magAttId), tostring(md and md.model)))
+                    local dump = lastLiveDump[string.lower(tostring(cls))]
+                    if dump then
+                        print("    liveDump mdl=" .. tostring(dump.mdl) .. " seq=" .. tostring(dump.seq) .. " bgs=" .. tostring(dump.bgs))
+                    end
+                end
+            end
+        end
+        print("===== END MAG DEBUG =====")
     end)
 end

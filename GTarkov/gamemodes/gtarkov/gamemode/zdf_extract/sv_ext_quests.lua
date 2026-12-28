@@ -211,6 +211,23 @@ function Q.AddXP(ply, amount, reason)
         if E.PlayUISound then E.PlayUISound("trader_buy", ply) end
         ply:EmitSound("buttons/bell1.wav", 65, 115, 0.45)
         if E.Notify then E.Notify(ply, "Поздравляем! Новый уровень ЧВК: " .. newLvl .. (reason and (" (" .. reason .. ")") or "")) end
+        -- ── ПРЕСТИЖ (HUB-V5.9.18): уровень без потолка, каждые 5 уровней — премия,
+        -- с 20 ур. лут в ящиках на тир выше, с 45 — на два (см. sv_ext_raid.GenerateChestGrid)
+        if newLvl % 5 == 0 then
+            local bonus = 1500 + newLvl * 120
+            prof.cash = math.max(0, (tonumber(prof.cash) or 0) + bonus)
+            if E.Notify then
+                E.Notify(ply, string.format("ПРЕМИЯ ЗА УРОВЕНЬ %d: +$%s", newLvl, string.Comma(bonus)))
+            end
+            if E.PlayUISound then E.PlayUISound("ui_click", ply) end
+        end
+        if newLvl == 60 or newLvl == 100 or newLvl == 150 or newLvl == 200 or newLvl == 250 then
+            for _, p in ipairs(player.GetAll()) do
+                if IsValid(p) and E.Notify then
+                    E.Notify(p, string.format("%s достиг %d уровня ЧВК!", ply:Nick(), newLvl))
+                end
+            end
+        end
     end
 end
 
@@ -413,12 +430,15 @@ hook.Add("Think", "ZDF_Ext_QuestSpotThink", function()
 end)
 
 -- ── Вспомогательное изъятие нужных предметов ──
-local function removeItemsFromProfile(prof, itemId, need)
+local function removeItemsFromProfile(prof, itemId, need, ply)
     local left = need
     local order = { "stash", "backpack", "rig", "pockets", "pouch" }
+    local shared = Q.StashGridFor and Q.StashGridFor(ply) or nil
+    local tookShared = false
     for _, gn in ipairs(order) do
         if left <= 0 then break end
-        local g = G.GetContainer(prof, gn)
+        local g = (gn == "stash" and shared) or G.GetContainer(prof, gn)
+        if gn == "stash" and shared then tookShared = true end
         if g and g.items then
             for i = #g.items, 1, -1 do
                 if left <= 0 then break end
@@ -436,6 +456,7 @@ local function removeItemsFromProfile(prof, itemId, need)
             end
         end
     end
+    if tookShared and E.Coop and E.Coop.SaveStash then pcall(E.Coop.SaveStash) end
     return need - left
 end
 
@@ -543,14 +564,14 @@ net.Receive("ZDF_Ext_QuestTurnIn", function(_, ply)
     local cur = Q.GetObjProgress(prof, qid, objIdx)
     local needLeft = (obj.need or 1) - cur
     if needLeft <= 0 then return end
-    local have = Q.CountOwnedItem(prof, obj.itemId)
+    local have = Q.CountOwnedItem(prof, obj.itemId, ply)
     if have <= 0 then
         local d = E.GetDef and E.GetDef(obj.itemId) or nil
         E.Notify(ply, "Нет нужного предмета: " .. (d and d.name or obj.itemId), "err")
         return
     end
     local take = math.min(needLeft, have)
-    local removed = removeItemsFromProfile(prof, obj.itemId, take)
+    local removed = removeItemsFromProfile(prof, obj.itemId, take, ply)
     if removed > 0 then
         local wasObjDone = (cur + removed) >= (obj.need or 1)
         bumpObj(ply, prof, qdef, objIdx, removed, obj.text)
@@ -586,7 +607,10 @@ net.Receive("ZDF_Ext_QuestComplete", function(_, ply)
             end
         end
     end
-    local cash = math.max(0, math.floor(tonumber(rew.cash) or 0))
+    -- HUB-V5.9.9: хардкорный баланс — денежные награды за квесты урезаны до 65%.
+    -- XP и репутация не тронуты. Вернуть как было: поставить множитель 1.0
+    local QUEST_CASH_MUL = 0.65
+    local cash = math.max(0, math.floor((tonumber(rew.cash) or 0) * QUEST_CASH_MUL))
     prof.cash = (prof.cash or 0) + cash
     if rew.rep and qdef.trader then
         local curRep = tonumber(prof.traderRep[qdef.trader]) or 0

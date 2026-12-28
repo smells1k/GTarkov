@@ -218,6 +218,54 @@ end
 local traderCatalog = {}
 local traderStockNum = 1
 local traderRerollCost = 150
+-- ═══ «Не обыскано» / засекреченный предмет ═══
+-- Штриховка 1-в-1 как в Tarkov Inventory (pat_stripes.png).
+-- Аддон tarkov_inventory — наша зависимость, поэтому берём ЕГО паттерн, а не свою графику.
+-- Материал создаётся так же, как в cl_ext_inspect.lua (getMat: file.Exists + "noclamp smooth"
+-- + тайлинг по реальному размеру текстуры). Если аддона вдруг нет — рисуем полосы кодом.
+local ZDF_HATCH_STEP = 13
+local _zdfHatchMat
+local function zdfHatchMat()
+    if _zdfHatchMat ~= nil then return _zdfHatchMat or nil end
+    local cands = { "pat_stripes.png", "pat_stripes_bar.png", "slot_fill.png" }
+    for _, rel in ipairs(cands) do
+        local m = Material("tarkov_inventory/" .. rel, "noclamp smooth")
+        if m and not m:IsError() then
+            _zdfHatchMat = m
+            return m
+        end
+    end
+    _zdfHatchMat = false
+    return nil
+end
+local function zdfDrawSecretFill(x, y, w, h, step)
+    if w <= 0 or h <= 0 then return end
+    surface.SetDrawColor(17, 19, 20, 255)
+    surface.DrawRect(x, y, w, h)
+    local m = zdfHatchMat()
+    if m then
+        local tw = math.max(8, m:Width() or 32)
+        local th = math.max(8, m:Height() or 32)
+        surface.SetMaterial(m)
+        surface.SetDrawColor(255, 255, 255, 215)
+        surface.DrawTexturedRectUV(x, y, w, h, 0, 0, w / tw, h / th)
+    else
+        -- страховка: диагональные полосы 45°, обрезанные по прямоугольнику
+        local st = step or ZDF_HATCH_STEP
+        surface.SetDrawColor(56, 59, 60, 255)
+        local d = -h
+        while d < w do
+            local t0 = math.max(0, -d)
+            local t1 = math.min(h, w - d)
+            if t1 > t0 then
+                surface.DrawLine(x + d + t0, y + t0, x + d + t1, y + t1)
+            end
+            d = d + st
+        end
+    end
+    surface.SetDrawColor(0, 0, 0, 60)
+    surface.DrawOutlinedRect(x, y, w, h, 1)
+end
 local traderTab = "all"
 local traderSearch = ""
 local rightMode = "stash" -- "stash" | "trader" | "sell" | "container"
@@ -1249,6 +1297,54 @@ buildGridWidget = function(parent, x, y, title, gridName, grid, cellSize, max3D)
 
     if grid and grid.items and grid.w > 0 and grid.h > 0 and #pRects > 0 then
         for _, it in ipairs(grid.items) do
+            -- Не обысканный предмет (тарковский поиск контейнеров / трупов)
+            if it.hidden then
+                local pIdx = math.Clamp(math.floor(tonumber(it.p) or 1), 1, #pRects)
+                if lay and lay.single then pIdx = 1 end
+                local pr = pRects[pIdx]
+                local iw = math.max(1, math.floor(tonumber(it.w) or 1))
+                local ih = math.max(1, math.floor(tonumber(it.h) or 1))
+                local bw, bh = iw * cellSize - 2, ih * cellSize - 2
+                local fog = vgui.Create("DPanel", panel)
+                fog:SetPos(pr.x + ((it.x or 1) - 1) * cellSize + 1, pr.y + ((it.y or 1) - 1) * cellSize + 1)
+                fog:SetSize(bw, bh)
+                fog:SetTooltip(it.searching and "Идёт обыск..." or "Не обыскано — дождитесь очереди обыска")
+                local isSearching = it.searching and true or false
+                fog.Paint = function(self, w, h)
+                    surface.SetDrawColor(isSearching and Color(22, 26, 23, 248) or Color(14, 15, 14, 248))
+                    surface.DrawRect(0, 0, w, h)
+                    -- засекреченный предмет: штриховка «не обыскано»
+                    zdfDrawSecretFill(1, 1, w - 2, h - 2, math.max(10, math.floor(cellSize * 0.34)))
+                    surface.SetDrawColor(isSearching and Color(220, 190, 118, 220) or Color(68, 72, 66, 190))
+                    surface.DrawOutlinedRect(0, 0, w, h, 1)
+                    if isSearching then
+                        local meta = E._SearchClientMeta
+                        local dur = (meta and meta.dur and meta.dur > 0) and meta.dur or 0.8
+                        local elapsed = (meta and meta.startedReal) and (RealTime() - meta.startedReal) or 0
+                        local frac = math.Clamp(elapsed / dur, 0, 1)
+                        -- Плавный вращающийся радар/лупа поиска
+                        local cx, cy = w * 0.5, h * 0.5 - (h >= 54 and 5 or 0)
+                        local r = math.Clamp(math.min(w, h) * 0.24, 7, 15)
+                        local baseAng = RealTime() * 4.5
+                        surface.SetDrawColor(235, 206, 134, 235)
+                        for seg = 0, 9 do
+                            local a1 = baseAng + seg * 0.36
+                            local a2 = a1 + 0.30
+                            surface.DrawLine(cx + math.cos(a1) * r, cy + math.sin(a1) * r, cx + math.cos(a2) * r, cy + math.sin(a2) * r)
+                        end
+                        if h >= 54 then
+                            draw.SimpleText("ПОИСК", "ZDF_EFT_Badge", cx, h - 13, Color(236, 212, 150), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                        end
+                        -- Полоса прогресса внизу клетки
+                        surface.SetDrawColor(12, 14, 12, 220)
+                        surface.DrawRect(2, h - 4, w - 4, 3)
+                        surface.SetDrawColor(228, 194, 112, 240)
+                        surface.DrawRect(2, h - 4, math.floor((w - 4) * frac), 3)
+                    else
+                        draw.SimpleText("?", "ZDF_EFT_Head", w * 0.5, h * 0.5, Color(118, 124, 118, 180), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    end
+                end
+            else
             local def = E.GetDef(it.id)
             if def then
                 local pIdx = math.Clamp(math.floor(tonumber(it.p) or 1), 1, #pRects)
@@ -1344,6 +1440,14 @@ buildGridWidget = function(parent, x, y, title, gridName, grid, cellSize, max3D)
                         surface.SetDrawColor(200, 174, 120, 220)
                         surface.DrawOutlinedRect(0, 0, w, h, 2)
                     end
+                    local flUntil = E._RevealFlash and E._RevealFlash[it.uid]
+                    if flUntil and flUntil > RealTime() then
+                        local a = math.Clamp((flUntil - RealTime()) / 0.55, 0, 1)
+                        surface.SetDrawColor(242, 212, 134, math.floor(170 * a))
+                        surface.DrawRect(0, 0, w, h)
+                        surface.SetDrawColor(255, 232, 168, math.floor(255 * a))
+                        surface.DrawOutlinedRect(0, 0, w, h, 2)
+                    end
                 end
                 btn.OnCursorEntered = function()
                     setHoverCompat(it.uid, it)
@@ -1394,6 +1498,7 @@ buildGridWidget = function(parent, x, y, title, gridName, grid, cellSize, max3D)
                         sendAction("equip", function() net.WriteString(gridName); net.WriteString(it.uid); net.WriteString(target) end)
                     end
                 end
+            end
             end
         end
     end
@@ -2655,18 +2760,96 @@ function E.RebuildInventoryUI()
         local _, sh = buildGridWidget(scCanvas, 0, 0, string.format("СХРОН (%d×%d • %d яч.)", prof.stash.w, prof.stash.h, prof.stash.w * prof.stash.h), "stash", prof.stash, stashCell, 64)
         scCanvas:SetTall(sh + 12)
     elseif rightMode == "container" and st.container then
+        local sInfo = st.container.search
+        local isDone = (not sInfo) or (sInfo.done == true)
+        local isScanning = (sInfo and sInfo.scanning and not isDone) and true or false
+        local foundN = sInfo and (sInfo.found or 0) or 0
+        local totalN = sInfo and (sInfo.total or 0) or 0
+
+        local statusBar = vgui.Create("DPanel", rightPanel)
+        statusBar:SetPos(8, 6); statusBar:SetSize(col3W - 144, 26)
+        statusBar.Paint = function(_, w, h)
+            surface.SetDrawColor(18, 21, 18, 225)
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(isDone and Color(78, 118, 88, 180) or Color(190, 160, 92, 200))
+            surface.DrawOutlinedRect(0, 0, w, h, 1)
+            if isScanning then
+                -- Фаза 1: слоты ещё не раскрыты, идёт скан контейнера
+                local meta = E._SearchClientMeta
+                local sfrac = (meta and meta.scanDur and meta.scanDur > 0)
+                    and math.Clamp((RealTime() - meta.scanStartedReal) / meta.scanDur, 0, 1) or 0
+                surface.SetDrawColor(186, 152, 82, 58)
+                surface.DrawRect(1, 1, math.floor((w - 2) * sfrac), h - 2)
+                local dots = string.rep(".", (math.floor(RealTime() * 3) % 3) + 1)
+                draw.SimpleText("ИДЁТ ПОИСК" .. dots, "ZDF_Ext_Tiny", 10, h / 2, Color(242, 216, 148), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                draw.SimpleText(math.Round(sfrac * 100) .. "%", "ZDF_Ext_Tiny", w - 10, h / 2, Color(214, 196, 150), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            elseif not isDone and totalN > 0 then
+                local meta = E._SearchClientMeta
+                local frac = (meta and meta.dur and meta.dur > 0)
+                    and math.Clamp((RealTime() - meta.startedReal) / meta.dur, 0, 1) or 0
+                surface.SetDrawColor(186, 152, 82, 58)
+                surface.DrawRect(1, 1, math.floor((w - 2) * frac), h - 2)
+                local spin = ({ "-", "\\", "|", "/" })[(math.floor(RealTime() * 8) % 4) + 1]
+                draw.SimpleText("НЕ ОБЫСКАНО  " .. spin, "ZDF_Ext_Tiny", 10, h / 2, Color(242, 216, 148), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                draw.SimpleText(math.Round(frac * 100) .. "%", "ZDF_Ext_Tiny", w - 10, h / 2, Color(214, 196, 150), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            else
+                draw.SimpleText("ОБЫСКАНО", "ZDF_Ext_Tiny", 10, h / 2, Color(148, 214, 158), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+        end
+
         local btnAll = vgui.Create("DButton", rightPanel)
         btnAll:SetPos(col3W - 128, 6); btnAll:SetSize(120, 26); btnAll:SetText("")
-        btnAll.Paint = function(_, w, h)
-            draw.RoundedBox(4, 0, 0, w, h, Color(55, 118, 76))
-            draw.SimpleText("ВЗЯТЬ ВСЁ", "ZDF_Ext_Tiny", w / 2, h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        local canTakeAny = isDone or foundN > 0
+        btnAll.Paint = function(s, w, h)
+            local bg = canTakeAny and (s:IsHovered() and Color(68, 138, 90) or Color(55, 118, 76)) or Color(38, 42, 38)
+            draw.RoundedBox(4, 0, 0, w, h, bg)
+            local txt = isDone and "ВЗЯТЬ ВСЁ" or (foundN > 0 and string.format("ВЗЯТЬ (%d)", foundN) or "ОБЫСК…")
+            draw.SimpleText(txt, "ZDF_Ext_Tiny", w / 2, h / 2, canTakeAny and color_white or Color(150, 156, 150), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
-        btnAll.DoClick = function() sendAction("takeall") end
+        btnAll.DoClick = function()
+            if not canTakeAny then return end
+            sendAction("takeall")
+        end
         local sc = vgui.Create("DScrollPanel", rightPanel)
         sc:SetPos(6, 36); sc:SetSize(col3W - 12, bh - 44)
         trackScroll("container", sc)
-        local _, ch = buildGridWidget(sc, 0, 0, st.container.title or "ЛУТ", "container", st.container.grid, cell, 24)
-        sc:InvalidateLayout()
+        if isScanning then
+            -- Слоты ещё не известны: контейнер в штриховку, шапка «ДОБЫЧА» + ИДЕТ ПОИСК
+            local gw = math.max(1, st.container.grid.w or 1)
+            local gh = math.max(1, st.container.grid.h or 1)
+            local headH = 28
+            local canvas = vgui.Create("DPanel", sc)
+            canvas:SetSize(col3W - 22, headH + 8 + gh * cell + 14)
+            canvas.Paint = function(_, w, h)
+                local gW, gH = gw * cell, gh * cell
+                local gy = headH + 8
+                -- шапка панели
+                surface.SetDrawColor(15, 16, 17, 245)
+                surface.DrawRect(0, 0, gW, headH)
+                surface.SetDrawColor(58, 61, 62, 230)
+                surface.DrawOutlinedRect(0, 0, gW, headH, 1)
+                draw.SimpleText(string.upper(st.container.title or "ЛУТ"), "ZDF_EFT_Head", 9, headH / 2,
+                    C.goldHi, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                local spin = ({ "-", "\\", "|", "/" })[(math.floor(RealTime() * 8) % 4) + 1]
+                draw.SimpleText("ИДЁТ ПОИСК " .. spin, "ZDF_Ext_Tiny", gW - 9, headH / 2,
+                    Color(228, 208, 158), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+                -- штриховка всей площади контейнера
+                zdfDrawSecretFill(0, gy, gW, gH, math.max(11, math.floor(cell * 0.42)))
+                -- линии клеток
+                surface.SetDrawColor(0, 0, 0, 120)
+                for cxi = 1, gw - 1 do
+                    surface.DrawLine(cxi * cell, gy, cxi * cell, gy + gH)
+                end
+                for cyi = 1, gh - 1 do
+                    surface.DrawLine(0, gy + cyi * cell, gW, gy + cyi * cell)
+                end
+                surface.SetDrawColor(74, 77, 78, 220)
+                surface.DrawOutlinedRect(0, gy, gW, gH, 1)
+            end
+        else
+            local _, ch = buildGridWidget(sc, 0, 0, st.container.title or "ЛУТ", "container", st.container.grid, cell, 24)
+            sc:InvalidateLayout()
+        end
     elseif rightMode == "trader" and st.inBunker then
         -- Заголовок ротации завоза + кнопка обновления ассортимента
         local isAdm = IsValid(LocalPlayer()) and LocalPlayer():IsAdmin()
@@ -3052,6 +3235,37 @@ net.Receive("ZDF_Ext_Sync", function()
     local json = util.Decompress(comp) or comp
     local data = util.JSONToTable(json)
     if not istable(data) then return end
+
+    -- Отслеживаем прогресс обыска контейнера + вспышку при раскрытии нового предмета
+    E._RevealFlash = E._RevealFlash or {}
+    local prevHidden = E._PrevHiddenUids or {}
+    local nextHidden = {}
+    if data.container and data.container.grid and istable(data.container.grid.items) then
+        for _, it in ipairs(data.container.grid.items) do
+            if it.hidden and it.uid then
+                nextHidden[it.uid] = true
+            elseif it.uid and prevHidden[it.uid] then
+                E._RevealFlash[it.uid] = RealTime() + 0.55
+            end
+        end
+        local sr = data.container.search
+        if sr then
+            E._SearchClientMeta = {
+                activeUid = sr.activeUid or "",
+                startedReal = RealTime() - (tonumber(sr.elapsed) or 0),
+                dur = tonumber(sr.dur) or 0,
+                scanning = sr.scanning and true or false,
+                scanStartedReal = RealTime() - (tonumber(sr.elapsed) or 0),
+                scanDur = tonumber(sr.dur) or 0,
+            }
+        else
+            E._SearchClientMeta = nil
+        end
+    else
+        E._SearchClientMeta = nil
+    end
+    E._PrevHiddenUids = nextHidden
+
     E.ClientState = data
     if IsValid(invFrame) then
         E.RebuildInventoryUI()

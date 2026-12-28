@@ -17,13 +17,13 @@ util.AddNetworkString("ZDF_Ext_FleaRotate")
 
 E.TraderSeed = E.TraderSeed or math.random(1000, 999999)
 E.TraderStockNum = E.TraderStockNum or 1
-E.TraderRerollCost = 450
+E.TraderRerollCost = 800
 E.PrevTraderAttIds = E.PrevTraderAttIds or {}
 local activeOffers = {} -- [id] = offer
 
 E.FleaSeed = E.FleaSeed or math.random(1000, 9999999)
 E.FleaStockNum = E.FleaStockNum or 1
-E.FleaRerollCost = 850
+E.FleaRerollCost = 1400
 local activeFleaOffers = {} -- [id] = offer
 
 local FLEA_SELLERS = {
@@ -136,17 +136,20 @@ local function buildCatalog(ply)
     end
 
     -- Ограниченная ротация: сбалансированный завоз (~34 ствола + 6 ножей + 6 гранат)
-    pickRandom(rng, buckets.pistol,   6,  list, usedIds)
-    pickRandom(rng, buckets.smg,      6,  list, usedIds)
-    pickRandom(rng, buckets.shotgun,  5,  list, usedIds)
-    pickRandom(rng, buckets.rifle,    10, list, usedIds)
-    pickRandom(rng, buckets.sniper,   4,  list, usedIds)
-    pickRandom(rng, buckets.mg,       3,  list, usedIds)
+    -- АНТИ-ПОВТОР (HUB-V5.9.9): те же стволы, что были в двух прошлых завозах, не выпадают.
+    -- Раньше avoid передавался только обвесам, поэтому стволы шли почти без изменений.
+    local avoidWep = E.PrevTraderWepIds or {}
+    pickRandom(rng, buckets.pistol,   6,  list, usedIds, avoidWep)
+    pickRandom(rng, buckets.smg,      6,  list, usedIds, avoidWep)
+    pickRandom(rng, buckets.shotgun,  5,  list, usedIds, avoidWep)
+    pickRandom(rng, buckets.rifle,    12, list, usedIds, avoidWep)
+    pickRandom(rng, buckets.sniper,   5,  list, usedIds, avoidWep)
+    pickRandom(rng, buckets.mg,       4,  list, usedIds, avoidWep)
     if rng(100) <= 35 then
-        pickRandom(rng, buckets.launcher, 1, list, usedIds)
+        pickRandom(rng, buckets.launcher, 1, list, usedIds, avoidWep)
     end
-    pickRandom(rng, buckets.melee,    6,  list, usedIds)
-    pickRandom(rng, buckets.grenade,  6,  list, usedIds)
+    pickRandom(rng, buckets.melee,    6,  list, usedIds, avoidWep)
+    pickRandom(rng, buckets.grenade,  6,  list, usedIds, avoidWep)
 
     -- Гарантированный резерв, если на сервере вообще нет CS:S/EFT/MW
     if #buckets.pistol + #buckets.rifle + #buckets.smg == 0 then
@@ -274,6 +277,8 @@ local function buildCatalog(ply)
         local byKind = {
             optic = {}, muzzle = {}, foregrip = {}, tactical = {}, stock = {},
             barrel = {}, handguard = {}, mount = {}, pgrip = {}, receiver = {}, other = {},
+            -- пистолетная специфика (USP/P226/Glock): затвор, УСМ, курок, задержка, мушка, целик
+            slide = {}, trigger = {}, hammer = {}, slock = {}, fsight = {}, rsight = {},
         }
         for _, id in ipairs(allIds) do
             local d = E.GetDef(id)
@@ -314,13 +319,15 @@ local function buildCatalog(ply)
                     end
                 end
                 sortById(ownedCands)
-                pickRandom(rng, ownedCands, 10, list, usedIds, avoid)
+                -- 14 вместо 10: узкие модули (пистолетные глушители, стволы с резьбой под конкретный ствол)
+                -- иначе до них просто не доходила очередь случайного выбора
+                pickRandom(rng, ownedCands, 14, list, usedIds, avoid)
             end
         end
 
         -- Широкий ассортимент по ВСЕМ категориям из полного пула EFT + MW (с анти-повтором прошлого завоза)
         pickRandom(rng, byKind.optic,     9, list, usedIds, avoid)
-        pickRandom(rng, byKind.muzzle,    7, list, usedIds, avoid)
+        pickRandom(rng, byKind.muzzle,    9, list, usedIds, avoid)
         pickRandom(rng, byKind.foregrip,  5, list, usedIds, avoid)
         pickRandom(rng, byKind.tactical,  5, list, usedIds, avoid)
         pickRandom(rng, byKind.stock,     5, list, usedIds, avoid)
@@ -329,7 +336,13 @@ local function buildCatalog(ply)
         pickRandom(rng, byKind.mount,     3, list, usedIds, avoid)
         pickRandom(rng, byKind.pgrip,     3, list, usedIds, avoid)
         pickRandom(rng, byKind.receiver,  2, list, usedIds, avoid)
-        pickRandom(rng, byKind.other,     2, list, usedIds, avoid)
+        pickRandom(rng, byKind.other,     4, list, usedIds, avoid)
+        pickRandom(rng, byKind.slide,     2, list, usedIds, avoid)
+        pickRandom(rng, byKind.trigger,   1, list, usedIds, avoid)
+        pickRandom(rng, byKind.hammer,    1, list, usedIds, avoid)
+        pickRandom(rng, byKind.slock,     1, list, usedIds, avoid)
+        pickRandom(rng, byKind.fsight,    1, list, usedIds, avoid)
+        pickRandom(rng, byKind.rsight,    1, list, usedIds, avoid)
     end
 
     table.sort(list, function(a, b)
@@ -610,10 +623,25 @@ end
 
 function E.RotateTraderStock(silent)
     local prev = {}
+    local prevWep = {}
     for id, off in pairs(activeOffers) do
         if off and off.cat == "attachment" then prev[id] = true end
+        -- Стволы/ножи/гранаты прошлого завоза — в кольцо последних двух завозов
+        if off and (off.cat == "weapon" or off.cat == "melee" or off.cat == "grenade"
+            or off.cat == "launcher" or (E.IsWeaponItem and E.IsWeaponItem(id))) then
+            prevWep[id] = true
+        end
     end
     E.PrevTraderAttIds = prev
+    local ring = E.PrevTraderWepRing or {}
+    ring[#ring + 1] = prevWep
+    while #ring > 2 do table.remove(ring, 1) end
+    E.PrevTraderWepRing = ring
+    local avoidWep = {}
+    for _, set in ipairs(ring) do
+        for id in pairs(set) do avoidWep[id] = true end
+    end
+    E.PrevTraderWepIds = avoidWep
     E.TraderSeed = (math.random(1000, 9999999) + math.floor((SysTime() or CurTime() or 0) * 1000) % 999983 + (E.TraderStockNum or 0) * 7919) % 2147483640 + 1
     E.TraderStockNum = (E.TraderStockNum or 0) + 1
     buildCatalog()
@@ -626,6 +654,35 @@ end
 
 hook.Add("InitPostEntity", "ZDF_Ext_InitTraderStock", function()
     timer.Simple(1.5, function() E.RotateTraderStock(true) end)
+end)
+
+-- ═══ HUB-V5.9.9: однократная миграция экономики ═══
+-- Конвары zdf_* помечены FCVAR_ARCHIVE, поэтому на уже существующем сервере в конфиге
+-- лежат СТАРЫЕ значения (0.42 и т.д.) и новый дефолт сам не применится. Здесь мы один раз
+-- опускаем их до хардкорных и ставим маркер, чтобы больше не трогать настройки игрока.
+local function ecoMigrate599()
+    local CV = E.CV
+    if not CV or not CV.eco599 then return end
+    if CV.eco599:GetInt() == 1 then return end
+    local changed = {}
+    if CV.buySellRatio and CV.buySellRatio:GetFloat() > 0.30 then
+        CV.buySellRatio:SetFloat(0.30); changed[#changed + 1] = "доля продажи 0.30"
+    end
+    if CV.killReward and CV.killReward:GetInt() > 6 then
+        CV.killReward:SetInt(6); changed[#changed + 1] = "убийство $6"
+    end
+    if CV.extractBonus and CV.extractBonus:GetInt() > 100 then
+        CV.extractBonus:SetInt(100); changed[#changed + 1] = "эвакуация $100"
+    end
+    if CV.startCash and CV.startCash:GetInt() > 6000 then
+        CV.startCash:SetInt(6000); changed[#changed + 1] = "старт $6000"
+    end
+    CV.eco599:SetInt(1)
+    E.Dbg("[ZDF] Экономика HUB-V5.9.9 применена один раз: " .. ((#changed > 0) and table.concat(changed, ", ") or "уже актуальна"))
+end
+
+hook.Add("InitPostEntity", "ZDF_EcoMigrate599", function()
+    timer.Simple(2.0, ecoMigrate599)
 end)
 
 net.Receive("ZDF_Ext_TraderReq", function(_, ply)
@@ -779,7 +836,8 @@ local function executeBuy(ply, offer, targetName, gx, gy, rot, tp, isFlea)
         end
     else
         if E.IsSafeHub(ply) then
-            placed = G.AddItem(prof.stash, item)
+            local sg = (E.StashGrid and E.StashGrid(ply)) or prof.stash
+            if sg then placed = G.AddItem(sg, item) end
         end
         if not placed then
             for _, gn in ipairs({ "pockets", "rig", "backpack" }) do
@@ -916,4 +974,26 @@ net.Receive("ZDF_Ext_TraderSellBatch", function(_, ply)
     E.PlayUISound("trader_sell", ply)
     E.Notify(ply, string.format("Продано предметов: %d (+%s)", sold, E.FormatMoney(totalVal)))
     E.SyncPlayer(ply)
+end)
+
+-- Принудительный завоз торговца/барахолки (для проверки ассортимента).
+-- zdf_trader_restock            — новый завоз торговца
+-- zdf_trader_restock flea       — новый завоз барахолки
+concommand.Add("zdf_trader_restock", function(ply, cmd, args)
+    if IsValid(ply) and not E.IsAdmin(ply) then
+        E.Notify(ply, "Только для администратора.", "err")
+        return
+    end
+    local which = string.lower(tostring((args and args[1]) or ""))
+    if which == "flea" then
+        if E.RotateFleaStock then E.RotateFleaStock() end
+        local msg = "[ZDF] Барахолка пересобрана (завоз обновлён)."
+        if IsValid(ply) then E.Notify(ply, msg, "ok") end
+        MsgN(msg)
+    else
+        if E.RotateTraderStock then E.RotateTraderStock(false) end
+        local msg = "[ZDF] Завоз торговца обновлён (#" .. tostring(E.TraderStockNum or 0) .. ")."
+        if IsValid(ply) then E.Notify(ply, msg, "ok") end
+        MsgN(msg)
+    end
 end)

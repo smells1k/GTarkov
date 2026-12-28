@@ -184,9 +184,18 @@ local function statusLabel(st, minLvl)
     return "УР. " .. (minLvl or 1), COL.dim, Color(28, 28, 28, 210)
 end
 
+-- В схроне/бункере доступен весь список контрактов, в рейде — только взятые
+local function IsSafeNow()
+    if E.IsSafeHub and E.IsSafeHub(LocalPlayer()) then return true end
+    if E.IsPlayerInHub and E.IsPlayerInHub(LocalPlayer()) then return true end
+    if E.IsBunkerMap and E.IsBunkerMap() then return true end
+    return false
+end
+
 local function getFilteredQuests(prof)
     local out = {}
     local lockedCnt = 0
+    local safe = IsSafeNow()
     local orderW = { ready = 1, active = 2, available = 3, locked = 4, completed = 5 }
     for _, q in ipairs(Q.LIST) do
         if selTrader == "all" or q.trader == selTrader then
@@ -195,10 +204,16 @@ local function getFilteredQuests(prof)
                 -- По Таркову: недоступные задания скрыты, пока не выполнены требуемые квесты и уровень!
                 lockedCnt = lockedCnt + 1
             else
-                local ok = (selFilter == "all")
-                    or (selFilter == "active" and (st == "active" or st == "ready"))
-                    or (selFilter == "available" and st == "available")
-                    or (selFilter == "completed" and st == "completed")
+                local ok
+                if not safe then
+                    -- В рейде: только то, что игрок реально взял (активно или к сдаче)
+                    ok = (st == "active" or st == "ready")
+                else
+                    ok = (selFilter == "all")
+                        or (selFilter == "active" and (st == "active" or st == "ready"))
+                        or (selFilter == "available" and st == "available")
+                        or (selFilter == "completed" and st == "completed")
+                end
                 if ok then
                     out[#out + 1] = { def = q, status = st, w = orderW[st] or 9 }
                 end
@@ -221,9 +236,14 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
     local S = scS or function(v) return v end
 
     if not prof or not Q then return end
+    local inSafeHub = IsSafeNow()
+    if not inSafeHub then
+        selFilter = "active"   -- в рейде фильтры схрона не работают
+    end
     local xp = math.max(0, tonumber(prof.xp) or 0)
     local lvl, inLvl, span, pct = Q.GetLevelFromXP(xp)
     local avail, active, ready, done = Q.GetSummaryCounts(prof)
+    if not inSafeHub then avail = 0 end   -- «ДОСТУПНО» — информация схрона
     local discPct = math.Round(Q.GetRepDiscount(prof) * 100)
 
     -- ── Верхняя полоса уровня ЧВК и статистики контрактов ──
@@ -300,7 +320,8 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
         for _, q in ipairs(Q.LIST) do
             if q.trader == tr.id then
                 local st = Q.GetStatus(prof, q)
-                if st == "available" then av = av + 1
+                if st == "available" then
+                    if inSafeHub then av = av + 1 end
                 elseif st == "ready" then rd = rd + 1 end
             end
         end
@@ -312,12 +333,19 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
     local fy = ty + S(14)
     draw.SimpleText("ФИЛЬТР СТАТУСА", "ZDFTI.Small", lx + S(14), fy, COL.gold, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     fy = fy + S(16)
-    local flts = {
-        { id = "all",       lbl = "Все задания" },
-        { id = "active",    lbl = "В процессе / К сдаче" },
-        { id = "available", lbl = "Доступные к взятию" },
-        { id = "completed", lbl = "Выполненные" },
-    }
+    local flts
+    if inSafeHub then
+        flts = {
+            { id = "all",       lbl = "Все задания" },
+            { id = "active",    lbl = "В процессе / К сдаче" },
+            { id = "available", lbl = "Доступные к взятию" },
+            { id = "completed", lbl = "Выполненные" },
+        }
+    else
+        flts = {
+            { id = "active",    lbl = "ВЗЯТЫЕ ЗАДАНИЯ" },
+        }
+    end
     for _, f in ipairs(flts) do
         local fr = { id = f.id, x = lx + S(10), y = fy, w = lw - S(20), h = S(34) }
         hitFilters[#hitFilters + 1] = fr
@@ -338,9 +366,7 @@ function QUI.DrawTab(prof, mx, my, scX, scY, scS)
     for _, e in ipairs(list) do if e.def.id == selQuestId then needSel = false; break end end
     if needSel then selQuestId = list[1] and list[1].def.id or nil end
 
-    local inSafeHub = (E.IsSafeHub and E.IsSafeHub(LocalPlayer())) or (E.IsPlayerInHub and E.IsPlayerInHub(LocalPlayer())) or (E.IsBunkerMap and E.IsBunkerMap()) or false
-
-    local lcx, lcy, lcw, lch = mx0 + S(6), cy + S(32), mw - S(12), ch - S(38)
+        local lcx, lcy, lcw, lch = mx0 + S(6), cy + S(32), mw - S(12), ch - S(38)
     listClipRect = { x = lcx, y = lcy, w = lcw, h = lch }
     local cardH, cardGap = S(78), S(6)
     local totalH = #list * (cardH + cardGap) + (lockedCnt > 0 and S(40) or 0)

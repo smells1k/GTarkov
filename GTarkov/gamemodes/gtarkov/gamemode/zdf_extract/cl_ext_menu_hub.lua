@@ -1256,7 +1256,7 @@ local function createHubPanel()
     -- Правая панель брифинга выбранной карты
     local brief = vgui.Create("DPanel", mapsWrap)
     local deployBtn
-    local function doDeployMap(targetMap)
+    local function doDeployMapNow(targetMap)
         targetMap = string.Trim(tostring(targetMap or ""))
         if targetMap == "" then return end
         local curLower = string.lower(game.GetMap() or "")
@@ -1274,6 +1274,21 @@ local function createHubPanel()
                 net.WriteString(targetMap)
             net.SendToServer()
         end
+    end
+
+    -- Последнее предупреждение: если HP ниже 60%, высадка требует подтверждения двумя кнопками
+    -- («ВСЁ РАВНО ВЫХОДИТЬ» / «ОТМЕНА — СНАЧАЛА ПОДЛЕЧИТЬСЯ»). Высадка в бункер не спрашивает.
+    local function doDeployMap(targetMap)
+        targetMap = string.Trim(tostring(targetMap or ""))
+        if targetMap == "" then return end
+        local bunkerLower = string.lower((E.GetCachedBunkerMap and E.GetCachedBunkerMap()) or (E.GetBunkerMap and E.GetBunkerMap()) or "")
+        local isBunkerTarget = bunkerLower ~= "" and string.lower(targetMap) == bunkerLower
+        if not isBunkerTarget and E.LowHpWarnInfo and E.LowHpWarnInfo() and E.LowHpConfirm then
+            playHubUI("ui_back")
+            E.LowHpConfirm(function() doDeployMapNow(targetMap) end)
+            return
+        end
+        doDeployMapNow(targetMap)
     end
 
     brief.Paint = function(_, w, h)
@@ -1346,7 +1361,37 @@ local function createHubPanel()
             y = y + 30
         end
 
-        draw.SimpleText("Меню и звук: gtarkov_set в консоли", "ZDFHub.Micro", w * 0.5, h - 76, Color(142, 148, 136), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        -- КООП: кто идёт, готов ли, и что у него надето
+        local Cp = E.Coop
+        if E.CV and E.CV.coopLobby and E.CV.coopLobby:GetBool() and Cp
+            and type(Cp.Players) == "table" and #Cp.Players > 1 then
+            local ry = y + 2
+            draw.SimpleText("ГРУППА: " .. #Cp.Players, "ZDFHub.Micro", 22, ry + 8,
+                Color(196, 168, 104), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            ry = ry + 20
+            for _, pp in ipairs(Cp.Players) do
+                if ry + 30 > h - 98 then break end
+                local nm = tostring(pp.name or "?")
+                local col = pp.ready and Color(150, 224, 150) or Color(176, 180, 170)
+                draw.SimpleText((pp.ready and "● " or "○ ") .. nm .. (pp.leader and " (лидер)" or ""),
+                    "ZDFHub.Micro", 22, ry + 6, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                draw.SimpleText("ур." .. tostring(pp.level or 1), "ZDFHub.Micro", w - 22, ry + 6,
+                    Color(150, 156, 148), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+                local kit = tostring(pp.kit or "")
+                if kit ~= "" then
+                    surface.SetFont("ZDFHub.Micro")
+                    while kit ~= "" and surface.GetTextSize(kit) > (w - 44) do
+                        kit = string.sub(kit, 1, #kit - 2)
+                    end
+                    if kit ~= tostring(pp.kit or "") then kit = kit .. "…" end
+                    draw.SimpleText(kit, "ZDFHub.Micro", 22, ry + 20, Color(140, 146, 136),
+                        TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                end
+                ry = ry + 32
+            end
+        else
+            draw.SimpleText("Меню и звук: gtarkov_set в консоли", "ZDFHub.Micro", w * 0.5, h - 76, Color(142, 148, 136), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
     end
 
     deployBtn = vgui.Create("DButton", brief)
@@ -1358,6 +1403,34 @@ local function createHubPanel()
         local canGo = isCur or (E.IsAdmin and E.IsAdmin(LocalPlayer()))
         local hov = s:IsHovered() and canGo
         local hoverMat = getMat("btn_hover", "zdf_extract/menu/btn_hover_bar.png", "smooth")
+        -- КООП: одна кнопка ведёт по шагам. Сначала «Я ГОТОВ» (подтверждение себя),
+        -- когда все готовы — лидер жмёт «ВЫСАДКА», идёт таймер 10 секунд.
+        local Cp = E.Coop
+        local coopOn = (E.CV and E.CV.coopLobby and E.CV.coopLobby:GetBool()
+            and Cp and type(Cp.Players) == "table" and #Cp.Players > 1)
+        local meReady, isLeader, allReady = false, false, true
+        if coopOn then
+            local me = LocalPlayer():Nick()
+            for _, pp in ipairs(Cp.Players) do
+                if pp.name == me then
+                    meReady = pp.ready and true or false
+                    isLeader = pp.leader and true or false
+                end
+                if not pp.ready then allReady = false end
+            end
+        end
+        local btnLabel
+        if not coopOn then
+            btnLabel = isCur and "ВЫСАДКА (МГНОВЕННО)" or "ПЕРЕЙТИ И ВЫСАДИТЬСЯ"
+        elseif not meReady then
+            btnLabel = "Я ГОТОВ"
+        elseif isLeader and allReady then
+            btnLabel = "ВЫСАДКА"
+        elseif isLeader then
+            btnLabel = "ЖДЁМ ОСТАЛЬНЫХ"
+        else
+            btnLabel = "ЖДЁМ ЛИДЕРА"
+        end
         if not canGo then
             surface.SetDrawColor(28, 30, 28, 220)
             surface.DrawRect(0, 0, w, h)
@@ -1370,17 +1443,47 @@ local function createHubPanel()
             surface.SetDrawColor(255, 255, 255, 248)
             surface.SetMaterial(hoverMat)
             surface.DrawTexturedRect(0, 0, w, h)
-            draw.SimpleText(isCur and "ВЫСАДКА (МГНОВЕННО)" or "ПЕРЕЙТИ И ВЫСАДИТЬСЯ", "ZDFHub.BarAct", w * 0.5, h * 0.5, Color(16, 15, 12), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText(btnLabel, "ZDFHub.BarAct", w * 0.5, h * 0.5, Color(16, 15, 12), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         else
             surface.SetDrawColor(isCur and Color(42, 86, 48, 240) or Color(168, 86, 28, 235))
             surface.DrawRect(0, 0, w, h)
             surface.SetDrawColor(isCur and Color(118, 196, 132) or Color(238, 154, 72))
             surface.DrawOutlinedRect(0, 0, w, h, 1)
-            draw.SimpleText(isCur and "ВЫСАДКА (МГНОВЕННО)" or "ПЕРЕЙТИ И ВЫСАДИТЬСЯ", "ZDFHub.BarAct", w * 0.5, h * 0.5, Color(244, 240, 228), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText(btnLabel, "ZDFHub.BarAct", w * 0.5, h * 0.5, Color(244, 240, 228), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
     end
     deployBtn.DoClick = function()
-        doDeployMap(mapSelected or game.GetMap())
+        local Cp = E.Coop
+        local coopOn = (E.CV and E.CV.coopLobby and E.CV.coopLobby:GetBool()
+            and Cp and type(Cp.Players) == "table" and #Cp.Players > 1)
+        local selNow = mapSelected or game.GetMap()
+        local sameMap = (string.lower(selNow) == string.lower(game.GetMap() or ""))
+        if coopOn and sameMap then
+            local me = LocalPlayer():Nick()
+            local meReady, isLeader = false, false
+            for _, pp in ipairs(Cp.Players) do
+                if pp.name == me then
+                    meReady = pp.ready and true or false
+                    isLeader = pp.leader and true or false
+                end
+            end
+            playHubUI("ui_click")
+            if not meReady then
+                net.Start("ZDF_Ext_LobbyReady"); net.SendToServer()
+            elseif isLeader then
+                playHubUI("raid_start")
+                net.Start("ZDF_Ext_LobbyStart"); net.SendToServer()
+            else
+                if E.Notify then
+                    E.Notify(LocalPlayer(), "Ждём: лидер запустит высадку, когда все готовы.")
+                else
+                    chat.AddText(Color(214, 196, 140), "[GTarkov] ", Color(230, 228, 220),
+                        "Ждём: лидер запустит высадку, когда все готовы.")
+                end
+            end
+            return
+        end
+        doDeployMap(selNow)
     end
 
     function f:RebuildMapGrid()
@@ -1512,6 +1615,7 @@ local function createHubPanel()
 
     function f:SetHubView(v)
         hubView = (v == "maps") and "maps" or "menu"
+        E._HubView = hubView   -- чтобы панель «кто на сервере» не лезла на карту (там свой список)
         menuWrap:SetVisible(hubView == "menu")
         mapsWrap:SetVisible(hubView == "maps")
         if hubView ~= "maps" then
